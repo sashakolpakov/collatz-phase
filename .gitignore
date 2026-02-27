@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+manuscript.aux
+manuscript.log
+manuscript.out
+.claude/
+.DS_Store
+.obsidian/

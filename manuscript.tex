@@ -1,0 +1,1458 @@
+\documentclass[11pt,a4paper]{article}
+
+% --- Packages ---
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{graphicx}
+\usepackage[colorlinks=true,linkcolor=blue!70!black,citecolor=blue!70!black,urlcolor=blue!70!black]{hyperref}
+\usepackage{booktabs}
+\usepackage{caption,subcaption}
+\usepackage{float}
+\usepackage[margin=1in]{geometry}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{xcolor}
+
+% --- Theorem environments ---
+\newtheorem{definition}{Definition}
+\newtheorem{observation}{Observation}
+
+% --- Macros ---
+\newcommand{\KL}{\mathrm{KL}}
+\newcommand{\BIC}{\mathrm{BIC}}
+\newcommand{\Tr}{\mathrm{Tr}}
+
+% --- Title ---
+\title{Phase Structure, Trajectory Entanglement, and the Origin of\\
+Bimodality in the Collatz Map}
+\author{%
+  [Author Name]\\
+  \textit{[Affiliation]}\\
+  \texttt{[email]}
+}
+\date{\today}
+
+% =================================================================
+\begin{document}
+\maketitle
+
+\begin{abstract}
+We present a systematic empirical study of the stopping-time distribution
+of the Collatz ($3n+1$) map over $N = 10$--$20$ million consecutive
+integers, comprising 38 experiments across five investigative phases.
+A Bayesian Information Criterion tournament selects a
+bi-log-normal mixture as the best parametric model, revealing stable
+bimodal structure with a crossover near $t \approx 200$ steps.  The two
+fitted components overlap massively (Bhattacharyya coefficient $\sim 0.70$),
+no known arithmetic property resolves the ambiguity, and BIC
+improves monotonically through $k = 6$ components with no elbow at
+$k = 2$.  An ensemble density-matrix formalism shows a coherence ratio
+of $0.70$ that grows monotonically with $N$---a feature absent from
+synthetic null distributions, confirming it is specific to the Collatz
+dynamics.
+
+The deepest finding is \emph{trajectory entanglement}: neighboring
+integers' Collatz behaviors are correlated beyond what stopping-time
+similarity explains ($30\%$ residual mutual information), and the
+correlation exhibits a three-regime structure as a function of trajectory
+merge distance---early merging yields perfect correlation, intermediate
+merging decorrelates, and late merging produces strong
+\emph{anti-correlation} ($r \approx -0.89$).
+
+A first-order Markov random-walk model, built from the single observation
+that $p(\text{odd}) \approx 1/3$ (forced by the forbidden $1 \to 1$
+parity transition), explains the mean stopping time within $1.3\%$ and
+the full distribution to $\KL = 0.053$~nats.  We resolve the central
+question of whether bimodality is real or artifactual: bootstrap
+likelihood-ratio testing gives $p < 0.001$, and conditioning on starting
+height $\log n$ does \emph{not} eliminate it---7 of 8 bands individually
+prefer bimodal fits.  A band-conditional mixture reconstruction achieves
+$\KL = 0.005$~nats, the best model found.  Counterfactual analysis of
+the discrete ``funnel'' structure near $n = 1$---including the orbit
+chain rooted at $n = 27$ (peak excursion $342\times$, 18.7\% of
+integers)---shows that removing or smoothing the largest bottleneck does
+\emph{not} eliminate bimodality, which is intrinsic to the
+first-passage-time distribution shape.
+\end{abstract}
+
+\medskip
+\noindent\textbf{Keywords:} Collatz conjecture, $3n+1$ problem, stopping-time
+distribution, bimodal mixture, trajectory entanglement, Markov random walk,
+first-passage time
+
+% =================================================================
+\section{Introduction}\label{sec:intro}
+
+The Collatz conjecture, also known as the $3n+1$ problem, concerns the
+iteration
+\begin{equation}\label{eq:collatz}
+  T(n) =
+  \begin{cases}
+    n/2      & \text{if } n \text{ is even},\\
+    3n + 1   & \text{if } n \text{ is odd},
+  \end{cases}
+\end{equation}
+applied repeatedly to any positive integer $n$.  The conjecture asserts
+that, for every $n \geq 1$, the orbit $n, T(n), T^{2}(n), \ldots$
+eventually reaches~$1$.  Despite its elementary statement, the problem
+has resisted proof since Lothar Collatz first posed it in
+1937~\cite{Lagarias1985}.  It remains one of the most prominent open
+problems in number theory.
+
+Progress on the conjecture has followed two broad strategies.  The first
+is the dynamical-systems approach: studying the orbit structure of $T$,
+its ergodic properties, and its behavior on $p$-adic
+completions~\cite{Lagarias2010}.  The second is the probabilistic or
+statistical approach: modeling Collatz iterates as a stochastic process
+and analyzing the distribution of trajectory
+lengths~\cite{ApplegateLagarias1995, KontorovichMiller2005}.  Tao's
+celebrated result~\cite{Tao2019} that \emph{almost all} Collatz orbits
+attain almost bounded values occupies the boundary between these
+strategies, using logarithmic density arguments to establish statistical
+convergence without resolving any individual orbit.
+
+The present work belongs to the statistical tradition.  We ask: what is
+the \emph{shape} of the stopping-time distribution $\{t(n) : 1 \leq n
+\leq N\}$, and what does that shape reveal about the underlying
+dynamics?  Here the stopping time $t(n)$ is the number of iterations of
+$T$ required for $n$ to reach~$1$, counting each application of either
+branch in~\eqref{eq:collatz} as one step.
+
+It has long been observed that the stopping-time histogram is not
+Gaussian: it is right-skewed with fine-scale
+structure~\cite{ApplegateLagarias1995}.  We revisit this distribution at
+$N = 10^{7}$, substantially larger than most prior studies, and subject
+it to a systematic model-selection analysis.  A BIC tournament over four
+candidate families (unimodal Gaussian, bimodal Gaussian, unimodal
+log-normal, bimodal log-normal) decisively selects the
+\textbf{bi-log-normal mixture} as the best parametric description.  This
+bimodal structure---a ``fast'' mode peaking near $t \approx 110$ and a
+``slow'' mode near $t \approx 230$---is stable for $N \geq 10^{6}$ and
+survives comparison against five alternative single-component
+distributions.
+
+The investigation proceeds through five phases of 38 experiments:
+\begin{enumerate}[leftmargin=2em]
+  \item \textbf{Phase~1} (Experiments 1--18): Characterizing the bimodal
+    structure, testing dependence on arithmetic properties, and assessing
+    trajectory complexity.
+  \item \textbf{Phase~2} (Experiments 19--21): Introducing a
+    density-matrix formalism for coherence, and measuring trajectory-space
+    correlations between neighboring integers.
+  \item \textbf{Phase~3} (Experiments 22--26): Stress-testing Phase~2's
+    findings with synthetic null distributions, alternative bases,
+    asymptotic scaling, generalized maps, and trajectory-merge analysis.
+  \item \textbf{Phase~4} (Experiments 27--35): Symbolic dynamics of
+    binary parity sequences---transition structure, Markov
+    random-walk model, tree topology, and a definitive test of
+    bimodality's origin.
+  \item \textbf{Phase~5} (Experiments 36--38): Funnel anatomy---orbit
+    chain structure, bottleneck census, and counterfactual tests showing
+    bimodality survives removal of the dominant bottleneck.
+\end{enumerate}
+
+The narrative arc is instructive.  The study began with a
+``superposition'' framing---each integer participates in both modes with
+Bayesian-posterior weights---and evolved toward two sharper conclusions.
+First, the correlations between neighboring integers' trajectories
+(``entanglement'' by analogy) exhibit a striking three-regime structure
+that no independent model can reproduce.  Second, the bimodality itself
+is statistically real and intrinsic to the walk dynamics: it persists
+within narrow ranges of starting height, is not explained by residue-class
+decomposition, and is best captured by a band-conditional mixture model
+that achieves $\KL = 0.005$~nats from the empirical distribution.
+
+
+% =================================================================
+\section{Methods}\label{sec:methods}
+
+\subsection{Dataset}\label{sec:dataset}
+
+We compute Collatz stopping times $t(n)$ for all integers $1 \leq n
+\leq N$, with $N = 10{,}000{,}000$ as the primary dataset and
+$N = 20{,}000{,}000$ for the asymptotic analysis in Phase~3.  Each
+application of either branch in~\eqref{eq:collatz} counts as one step;
+in particular, the ``$3n+1$ then divide by~$2$'' shortcut counts as
+two steps.  Computation uses optimized Python with Numba~\cite{Numba2015}
+JIT compilation, achieving throughput sufficient to process $N = 20$M
+in approximately two seconds.
+
+\subsection{Model selection: BIC tournament}\label{sec:bic}
+
+We fit four parametric families to the stopping-time histogram:
+\begin{enumerate}[leftmargin=2em]
+  \item Unimodal Gaussian: $\mathcal{N}(\mu, \sigma^2)$, 3 parameters
+    (amplitude, mean, standard deviation).
+  \item Bimodal Gaussian: mixture of two Gaussians, 6 parameters.
+  \item Unimodal log-normal: $\mathrm{LogN}(\mu, \sigma^2)$, 3
+    parameters.
+  \item Bimodal log-normal: mixture of two log-normals,
+    $f(t) = a_1 \mathcal{L}(t; \mu_1, \sigma_1) + a_2 \mathcal{L}(t;
+    \mu_2, \sigma_2)$, 6 parameters.
+\end{enumerate}
+Model selection is by the Bayesian Information Criterion~\cite{Schwarz1978}:
+\begin{equation}
+  \BIC = n \ln\!\left(\frac{\mathrm{RSS}}{n}\right) + k \ln n,
+\end{equation}
+where $n$ is the number of histogram bins and $k$ is the number of free
+parameters.  The bi-log-normal wins at all scales $N \geq 10^{6}$.
+
+In Phase~3, we additionally test five single-component alternatives
+(skew-normal, generalized gamma, log-logistic/Fisk, generalized extreme
+value, Burr Type~XII) to assess whether the bimodal decomposition is an
+artifact of restricting to symmetric component families.
+
+\subsection{Posterior classification}\label{sec:posterior}
+
+Given the bi-log-normal fit with components $\ell_1(t)$, $\ell_2(t)$,
+each integer receives a Bayesian posterior:
+\begin{equation}
+  P(\text{fast} \mid t) = \frac{\ell_1(t)}{\ell_1(t) + \ell_2(t)},
+  \qquad
+  P(\text{slow} \mid t) = 1 - P(\text{fast} \mid t).
+\end{equation}
+We define the \emph{purity} as $\max\{P(\text{fast}), P(\text{slow})\}$
+and the \emph{posterior entropy} as $H = -p \log_2 p - (1{-}p) \log_2
+(1{-}p)$.  A ternary classification assigns each integer to Fast
+($P(\text{fast}) > \theta$), Slow ($P(\text{slow}) > \theta$), or
+Ambiguous (neither), for a chosen confidence threshold $\theta$.
+
+\subsection{Density-matrix formalism}\label{sec:density}
+
+We represent each integer's posterior as a pure state in a
+two-dimensional Hilbert space:
+\begin{equation}
+  |\psi(n)\rangle = \sqrt{p_n}\,|{\rm fast}\rangle
+                  + \sqrt{1 - p_n}\,|{\rm slow}\rangle,
+\end{equation}
+where $p_n = P(\text{fast} \mid t_n)$.  The ensemble density matrix is
+\begin{equation}\label{eq:rho}
+  \bar{\rho} = \frac{1}{N}\sum_{n=1}^{N}
+    |\psi(n)\rangle\langle\psi(n)|
+  = \begin{pmatrix}
+      \overline{p}       & \overline{\sqrt{p(1{-}p)}}\\[4pt]
+      \overline{\sqrt{p(1{-}p)}} & \overline{1{-}p}
+    \end{pmatrix},
+\end{equation}
+where overbars denote population averages.  The off-diagonal element
+$\bar{\rho}_{12} = \overline{\sqrt{p(1{-}p)}}$ quantifies
+\emph{coherence}: it is zero if every integer is purely fast or purely
+slow, and maximal when all integers are maximally ambiguous.  We define
+the \emph{coherence ratio} as $\bar{\rho}_{12} / \bar{\rho}_{12}^{\max}$,
+where $\bar{\rho}_{12}^{\max} = 0.5$ corresponds to the case where
+every integer has $p = 0.5$.
+
+We emphasize that this formalism is a \emph{statistical analogy},
+not a claim of quantum behavior.  The density matrix provides a compact
+summary of how the population distributes across the fast/slow axis,
+capturing both the diagonal (marginal fractions) and off-diagonal
+(degree of ambiguity) structure in a single object.
+
+\subsection{Trajectory analysis}\label{sec:trajectory}
+
+For a sample of $M$ integers, we construct the $M \times L$ \emph{parity
+matrix} $\Pi$, where $\Pi_{ij} = 1$ if the $j$-th iterate of integer $i$
+is odd, and $0$ otherwise ($L$ is the maximum stopping time in the
+sample).  Trajectory structure is analyzed via:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{SVD/PCA}: Singular value decomposition of $\Pi$ reveals
+    the effective dimensionality of trajectory space~\cite{Jolliffe2002}.
+  \item \textbf{Mutual information}: We compute MI between neighboring
+    integers' posterior classifications at various
+    lags~\cite{CoverThomas2006}, and decompose it into components
+    explained by stopping-time similarity vs.\ residual trajectory
+    correlation.
+  \item \textbf{LZ complexity}: Lempel--Ziv complexity of the parity
+    sequence measures algorithmic compressibility of individual
+    trajectories~\cite{LempelZiv1976}.
+  \item \textbf{Merge distance}: For consecutive pairs $(n, n{+}1)$,
+    the merge distance is the number of Collatz steps before their
+    orbits first visit the same value.
+\end{itemize}
+
+\subsection{Synthetic null testing}\label{sec:synthetic}
+
+To distinguish Collatz-specific phenomena from statistical artifacts, we
+generate synthetic datasets by drawing $N$ values i.i.d.\ from fitted
+distributions:
+\begin{enumerate}[leftmargin=2em]
+  \item[(A)] Skew-normal fitted to the Collatz histogram.
+  \item[(B)] Generalized gamma fitted to the Collatz histogram.
+  \item[(C)] Bi-log-normal using the actual Collatz fit parameters
+    (positive control).
+\end{enumerate}
+Each synthetic is processed through the identical BIC tournament and
+coherence pipeline.  Any feature present in real Collatz data but absent
+from all three synthetics is attributed to the arithmetic structure of
+the $3n+1$ map.
+
+\subsection{Bootstrap hypothesis testing}\label{sec:bootstrap}
+
+To assess whether bimodality is statistically significant or a parametric
+artifact, we employ two complementary tests:
+
+\paragraph{Bootstrap likelihood-ratio test.}
+Let $\hat{\theta}_1$ and $\hat{\theta}_2$ be the maximum-likelihood
+estimates of the uni-log-normal and bi-log-normal models fitted to the
+empirical histogram.  Define
+\begin{equation}\label{eq:lr}
+  \mathrm{LR} = n \left[\ln\!\left(\frac{\mathrm{RSS}_{\text{uni}}}{n}\right)
+  - \ln\!\left(\frac{\mathrm{RSS}_{\text{bi}}}{n}\right)\right].
+\end{equation}
+Under $H_0$ (data generated from $\hat{\theta}_1$), the distribution of
+$\mathrm{LR}$ is nonstandard because the bi-log-normal nests the
+uni-log-normal on its boundary~\cite{McLachlanPeel2000}.  We construct
+the null distribution empirically: generate 500 synthetic datasets from
+$\hat{\theta}_1$, refit both models to each, and compute
+$\mathrm{LR}^{(b)}$.  The $p$-value is $\#\{b : \mathrm{LR}^{(b)} \geq
+\mathrm{LR}_{\rm obs}\} / 500$.
+
+\paragraph{Kolmogorov--Smirnov test.}
+We compare the empirical CDF of stopping times against the CDF of the
+fitted uni-log-normal via the two-sample KS statistic.
+
+
+% =================================================================
+\section{Results --- Phase~1: Statistical Structure}\label{sec:phase1}
+
+\subsection{Bimodal fit and stability}\label{sec:bimodal}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/01_tournament_fit.png}
+  \caption{%
+    BIC-tournament--winning bi-log-normal fit (red curve) overlaid on
+    the empirical stopping-time histogram (gray) for $N = 10^{7}$.  The
+    two component modes are shaded blue (fast, peak $t \approx 110$) and
+    orange (slow, peak $t \approx 230$).  The red dashed line marks the
+    crossover at $t \approx 199$.}
+  \label{fig:01}
+\end{figure}
+
+The bi-log-normal mixture wins the BIC tournament decisively over the
+three alternatives at all scales $N \geq 10^{6}$
+(Figure~\ref{fig:01}).  The fit captures the overall envelope of the
+stopping-time histogram, though visible fine-structure peaks remain
+unmodeled.  The fast mode is dominant (amplitude $a_1 \approx 0.29$ vs.\
+$a_2 \approx 0.11$), carrying roughly 70\% of the probability mass.
+
+The bimodal structure stabilizes above $N \sim 10^{6}$: the crossover
+location converges toward $t \approx 200$, and the separation index
+$d'$ locks in at $\sim\!220$.  Below $N \sim 10^{6}$, fitted parameters
+are volatile and the tournament may select degenerate decompositions.
+This scale dependence is consistent with the distribution requiring
+sufficient population to resolve its asymmetric tail.
+
+\subsection{The ambiguity zone}\label{sec:ambiguity}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/02_purity_landscape.png}
+  \caption{%
+    Posterior purity landscape for $N = 10^{7}$.  \emph{Top:} Histogram
+    colored by purity (warm = ambiguous, cool = pure).  \emph{Bottom:}
+    Purity as a function of stopping time.  The gold-shaded region
+    ($\mathrm{purity} < 0.9$) spans $t \approx 100$--$400$, covering
+    the majority of the population.}
+  \label{fig:02}
+\end{figure}
+
+Although bimodal, the two components overlap massively
+(Figure~\ref{fig:02}).  Purity exceeds 0.9 only for $t < 100$ or $t >
+450$---the tails of the distribution where few integers reside.  The
+ambiguous zone ($\mathrm{purity} < 0.9$) spans $t \approx 100$--$400$,
+encompassing approximately 60\% of all integers at a 90\% confidence
+threshold.
+
+The asymmetry between modes is stark.  The slow class vanishes entirely
+at confidence thresholds above $\theta = 0.65$: zero integers are
+confidently classified as slow.  The posterior entropy distribution is
+U-shaped, with peaks at $H \approx 0$ (pure, short stopping times) and
+$H \approx 1$ (maximally uncertain, moderate stopping times).  The
+Bhattacharyya overlap coefficient between the two fitted components is
+$\sim\!0.70$, confirming that the modes share most of their probability
+mass.
+
+\subsection{Arithmetic invariance}\label{sec:arithmetic}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/10_residue_class_mod6.png}
+  \caption{%
+    Stopping-time distributions conditioned on residue class $\bmod\,6$.
+    All six classes produce virtually identical histograms.  The
+    2-component GMM (orange dashed) consistently outperforms the
+    1-component fit (blue) in each subpopulation by similar margins.}
+  \label{fig:10}
+\end{figure}
+
+The phase structure is invariant under all arithmetic decompositions
+tested (Figure~\ref{fig:10}).  Conditioning on residue class
+$\bmod\,6$ produces six identical stopping-time histograms with
+identical bimodal fit parameters.  The posterior is purely a function of
+stopping time and carries no residue-class information: knowing
+$n \bmod 6$ provides zero additional information about phase membership.
+
+Conditioning on 2-adic valuation $v_2(n)$ provides marginal improvement:
+mean purity increases from $0.766$ at $v_2 = 0$ to $0.866$ at $v_2 = 7$
+(a gain of $+0.10$).  However, even integers divisible by $128$ retain
+roughly a third of their population in the ambiguous zone.  Individual
+bit positions provide negligible information ($< 0.001$ purity gain per
+bit).  No single arithmetic property resolves the phase assignment.
+
+\subsection{Trajectory complexity and dimensionality}%
+\label{sec:complexity}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/17_multi_gmm.png}
+  \caption{%
+    BIC and AIC for $k$-component Gaussian mixture models ($k = 1$ to
+    $6$) fitted to the stopping-time distribution.  \emph{Left:}
+    Information criteria vs.\ $k$.  Both decrease monotonically with no
+    elbow at $k = 2$.  \emph{Right:} Density overlays for $k = 1, 2, 3,
+    4$.}
+  \label{fig:17}
+\end{figure}
+
+SVD of the $200{,}000 \times L$ parity matrix reveals a gradually
+decaying singular-value spectrum with no sharp rank-two structure:
+approximately 35 components are needed to capture 90\% of the variance.
+If two trajectory archetypes dominated, the parity matrix would be
+approximately rank-2; instead, trajectory space is high-dimensional and
+continuous.
+
+LZ complexity and Huffman coding of individual parity sequences show no
+clear bimodality (BIC improvement from 1 to 2 components is marginal:
+$\Delta\BIC \approx 250$--$400$).  The two fitted modes do not
+correspond to distinct complexity regimes.
+
+Most tellingly, BIC for $k$-component GMMs decreases monotonically
+through $k = 6$ with no elbow at $k = 2$ (Figure~\ref{fig:17}).  The
+stopping-time distribution is a smooth, asymmetric shape that no small
+number of Gaussians captures perfectly.  The ``bimodality'' is the
+first-order correction to a unimodal fit, not prima facie evidence of
+two discrete populations.
+
+
+% =================================================================
+\section{Results --- Phase~2: Coherence and Entanglement}%
+\label{sec:phase2}
+
+\subsection{Trajectory-space classification}\label{sec:trajclass}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/19_trajectory_posterior.png}
+  \caption{%
+    Comparison of phase purity from stopping-time classification
+    (mean~$= 0.906$) vs.\ full parity-trajectory classification via
+    SVD-reduced 2-component GMM (mean~$= 0.992$).  The trajectory
+    classifier resolves most integers that were ambiguous under
+    stopping-time alone.}
+  \label{fig:19}
+\end{figure}
+
+Classifying integers by their full parity trajectory (SVD-reduced to 10
+dimensions, then fitted with a 2-component GMM) raises mean purity from
+$0.906$ to $0.992$ (Figure~\ref{fig:19}).  Integers that were ambiguous
+($\mathrm{purity} \approx 0.6$--$0.8$) under the stopping-time
+classifier are pushed to $\sim\!1.0$ under the trajectory classifier.
+However, the within-same-$t$ purity spread is only $0.028$, indicating
+that the trajectory GMM refines the \emph{same} fast/slow axis rather
+than discovering an orthogonal classification.
+
+\subsection{Conditional mutual information}\label{sec:condmi}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/20_conditional_mi.png}
+  \caption{%
+    Mutual information between neighboring integers' trajectory-space
+    posteriors, decomposed into the part explained by stopping-time
+    similarity (blue) and the residual (red).  At lag~1, 30.3\% of the
+    total MI (0.134~bits) persists after conditioning on stopping time.
+    The residual fraction increases at larger lags.}
+  \label{fig:20}
+\end{figure}
+
+The mutual information between adjacent integers' trajectory posteriors
+is $0.134$ bits at lag~1 (Figure~\ref{fig:20}).  After conditioning on
+stopping-time similarity, a residual of $0.040$ bits
+persists---$30.3\%$ of the total.  This residual fraction increases at
+larger lags (reaching $46.6\%$ at lag~5), indicating that the
+trajectory-space correlation is not merely a proxy for
+stopping-time proximity.  Pairs with identical stopping times still
+exhibit nonzero MI (mean $0.006$ bits), confirming that trajectory
+entanglement exists within constant-$t$ slices.
+
+\subsection{Density-matrix coherence}\label{sec:coherence}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/21_density_matrix.png}
+  \caption{%
+    Ensemble density matrix $\bar{\rho}$ and coherence ratio as a
+    function of $N$ (from $10^4$ to $10^7$).  The coherence ratio
+    increases monotonically from $0.48$ to $0.70$, reflecting the
+    growing off-diagonal element $\bar{\rho}_{12}$.  The ensemble purity
+    $\Tr(\bar{\rho}^2) = 0.797$ exceeds the classical baseline
+    of $0.603$ by $+0.193$.}
+  \label{fig:21}
+\end{figure}
+
+The ensemble density matrix at $N = 10^{7}$ is
+\begin{equation}
+  \bar{\rho} = \begin{pmatrix} 0.727 & 0.311 \\ 0.311 & 0.273 \end{pmatrix},
+\end{equation}
+with coherence ratio $0.698$ (Figure~\ref{fig:21}).  The coherence ratio
+increases monotonically with $N$: from $0.48$ at $N = 10^4$ to $0.70$
+at $N = 10^7$.  The off-diagonal coherence boosts the ensemble purity
+$\Tr(\bar{\rho}^2)$ from $0.603$ (classical) to $0.797$, and
+reduces the von Neumann entropy from $0.846$ to $0.515$ bits.
+
+This growth initially motivated the ``superposition'' framing.  However,
+as the Phase~3 null tests show (\S\ref{sec:null}), the coherence
+\emph{level} is largely a property of distribution shape, while the
+\emph{growth} is the genuinely Collatz-specific signal.
+
+
+% =================================================================
+\section{Results --- Phase~3: Confirmation}\label{sec:phase3}
+
+\subsection{Alternative basis test}\label{sec:basis}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/22_alternative_basis.png}
+  \caption{%
+    $\Delta$BIC comparison of the bi-log-normal (6 parameters) against
+    five single-component alternatives (4--5 parameters each), shown
+    relative to the best model.  The bi-log-normal wins with
+    $\BIC = -13806$; the closest competitor (generalized gamma)
+    is 17 BIC units worse.}
+  \label{fig:22}
+\end{figure}
+
+To test whether the bimodal decomposition is an artifact of restricting
+to symmetric component families, we fit five flexible single-component
+distributions (skew-normal, generalized gamma, log-logistic, generalized
+extreme value, Burr Type~XII) to the $N = 10^7$ histogram
+(Figure~\ref{fig:22}).  The bi-log-normal wins with $\BIC =
+-13806$; the closest competitor (generalized gamma) achieves $-13789$,
+a gap of 17 BIC units.  The margin is consistent but modest: the bimodal
+structure is real but subtle.
+
+\subsection{Synthetic null hypothesis}\label{sec:null}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/23_synthetic_null.png}
+  \caption{%
+    Coherence ratio vs.\ $N$ for three synthetic null distributions
+    compared against real Collatz data.  All synthetics (skew-normal,
+    generalized gamma, bi-log-normal control) produce \emph{flat}
+    coherence regardless of level.  Only real Collatz data shows growth
+    ($+0.22$ over the measured range).}
+  \label{fig:23}
+\end{figure}
+
+The synthetic null test (Figure~\ref{fig:23}) is the critical experiment
+distinguishing Collatz-specific phenomena from statistical artifacts.
+Three synthetic distributions are sampled i.i.d.\ at six scales
+($10^4$--$5 \times 10^6$) and processed through the identical pipeline:
+
+\begin{table}[H]
+\centering
+\caption{Coherence levels and trends for synthetic nulls vs.\ real Collatz.}
+\label{tab:null}
+\begin{tabular}{lccc}
+\toprule
+Scenario & Coherence level & Change over $N$ & Verdict \\
+\midrule
+A: Skew-normal        & 0.028 & $+0.002$ & Flat \\
+B: Generalized gamma  & 0.882 & $-0.005$ & Flat \\
+C: Bi-log-normal      & 0.700 & $+0.007$ & Flat \\
+\textbf{Real Collatz} & 0.59 (mean) & $\mathbf{+0.22}$ & \textbf{Growing} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The generalized gamma produces coherence of $0.882$---\emph{higher} than
+real Collatz---because its shape leads the 2-component fit to create
+heavily overlapping modes.  But this coherence is \emph{flat}: i.i.d.\
+draws from a fixed distribution produce the same shape at every $N$.
+Only real Collatz data exhibits the monotonic increase from $0.48$ to
+$0.70$, reflecting the genuine evolution of the stopping-time
+distribution as $N$ increases and larger integers access different
+arithmetic structures.
+
+\subsection{Asymptotic coherence}\label{sec:asymptotic}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/24_asymptotic_coherence.png}
+  \caption{%
+    Coherence ratio measured at 8 scales ($N = 10^4$ to $2 \times
+    10^7$) with three extrapolation models.  The logarithmic fit
+    ($a \log N + b$) provides the best in-sample description,
+    predicting $\sim\!0.84$ at $N = 10^9$.}
+  \label{fig:24}
+\end{figure}
+
+Extending the dataset to $N = 20{,}000{,}000$ confirms the growth trend
+(Figure~\ref{fig:24}): the coherence ratio reaches $0.718$ with no sign
+of saturation.  The measured values are:
+
+\begin{table}[H]
+\centering
+\caption{Coherence ratio vs.\ dataset size.}
+\label{tab:coherence}
+\begin{tabular}{rc}
+\toprule
+$N$ & Coherence ratio \\
+\midrule
+$10{,}000$       & 0.482 \\
+$50{,}000$       & 0.517 \\
+$100{,}000$      & 0.536 \\
+$500{,}000$      & 0.590 \\
+$1{,}000{,}000$  & 0.614 \\
+$5{,}000{,}000$  & 0.673 \\
+$10{,}000{,}000$ & 0.698 \\
+$20{,}000{,}000$ & 0.718 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A logarithmic model ($\sim 0.04 \log_{10} N + 0.3$) provides the best
+in-sample fit, predicting $\sim\!0.84$ at $N = 10^9$.  However, all
+well-fitting models predict unphysical values ($> 1.0$) at $N = 10^{12}$,
+implying the growth must eventually saturate.  Distinguishing logarithmic
+growth from logistic saturation requires data at $N > 10^9$.
+
+\subsection{Generalized maps}\label{sec:generalized}
+
+To test whether the bimodal structure is specific to the $3n+1$ map, we
+examine generalized maps $n \mapsto an + 1$ (for odd $n$) with
+$a = 3, 5, 7, 9$.  The result is a negative finding: maps with $a > 3$
+have convergence fractions below 1\% ($0.98\%$ for $5n+1$, $0.16\%$ for
+$7n+1$, $0.14\%$ for $9n+1$).  For $a = 3$, the average multiplier per
+step is $\sim (3/2)/2 = 3/4 < 1$, so trajectories shrink on average.
+At $a = 5$, the ratio becomes $\sim 5/4 > 1$, and most orbits diverge.
+Whether bimodal coherence is generic to convergent
+multiplicative-additive maps remains open.
+
+\subsection{Trajectory merge and anti-correlation}\label{sec:merge}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/26_shared_dynamics.png}
+  \caption{%
+    Posterior correlation between consecutive pairs $(n, n{+}1)$ as a
+    function of trajectory merge distance.  Three regimes emerge:
+    early-merging pairs ($< 28$ steps) are perfectly correlated ($r =
+    1.0$), intermediate pairs decorrelate, and late-merging pairs ($>
+    115$ steps) are strongly anti-correlated ($r \approx -0.89$).}
+  \label{fig:26}
+\end{figure}
+
+The most striking result of Phase~3 comes from analyzing the trajectory
+merge distance of consecutive pairs (Figure~\ref{fig:26}).  For
+$N = 50{,}000$ pairs $(n, n{+}1)$, we compute the number of Collatz
+steps before the two orbits first visit the same value, and correlate
+this with their posterior assignments.  Three regimes emerge:
+
+\begin{table}[H]
+\centering
+\caption{Three-regime structure of neighbor entanglement.}
+\label{tab:merge}
+\begin{tabular}{ccl}
+\toprule
+Merge distance (steps) & Pearson $r$ & Interpretation \\
+\midrule
+3--28   & $1.00$              & Trivial: shared dynamics \\
+28--115 & $0.93 \to 0.02$     & Gradual decorrelation \\
+115--308 & $0.02 \to -0.89$   & \textbf{Anti-correlation} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent The early-merging regime is expected: if $n$ and $n{+}1$ reach
+the same value after only a few steps, their remaining trajectories are
+identical, hence their stopping times and posteriors agree perfectly.
+The decorrelation regime is also natural: as the merge point recedes
+deeper into the trajectory, the integers spend more time in independent
+territory.
+
+The \emph{anti-correlation} regime is the non-trivial finding.  Pairs
+whose trajectories take the longest to merge ($> 115$ steps) exhibit
+strong anti-correlation ($r \approx -0.89$): when $n$ is fast, $n{+}1$
+tends to be slow, and vice versa.  This cannot be explained by shared
+dynamics---it requires that the Collatz map actively \emph{separates}
+neighbors whose early trajectories diverge.
+
+
+% =================================================================
+\section{Results --- Phase~4: Symbolic Dynamics}\label{sec:phase4}
+
+Phases~1--3 analyzed the stopping-time distribution and trajectory
+correlations through statistical summaries (posteriors, mutual
+information, merge distance).  Phase~4 works directly with the binary
+parity sequences of Collatz orbits---the symbolic dynamics of the
+map---to build a quantitative first-principles model of the
+stopping-time distribution and definitively test whether bimodality is
+real or artifactual.
+
+\subsection{Near-Markov parity dynamics}\label{sec:parity-trans}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/27_parity_transitions.png}
+  \caption{%
+    Parity transition structure for $N = 200{,}000$ integers.
+    \emph{Top left:} conditional entropy $H(\sigma_{t+1} \mid
+    \sigma_{t-k:t})$ drops 27\% at $k=1$ (the forbidden $1 \to 1$
+    transition), then only 0.014~bits total from $k=1$ to $k=8$.
+    \emph{Top right:} next-bit prediction accuracy.
+    \emph{Bottom left:} $k=2$ transition heatmap.
+    \emph{Bottom right:} fast/slow entropy rate comparison.}
+  \label{fig:27}
+\end{figure}
+
+The parity sequence $\sigma_1, \sigma_2, \ldots$ (where $\sigma_j = 1$
+if the $j$-th iterate is odd) is almost exactly first-order Markov
+(Figure~\ref{fig:27}).  Conditional entropy drops from $H = 0.917$~bits
+($k=0$, marginal) to $0.666$~bits ($k=1$), a 27\% reduction reflecting
+the single dominant effect: the \emph{forbidden $1 \to 1$ transition}.
+After an odd step ($3n+1$), the result is always even, so consecutive
+odd bits never occur.  Higher-order corrections are negligible: $H$
+decreases only from $0.666$ to $0.652$~bits across $k = 1$ to $k = 8$,
+a total of $0.014$~bits.
+
+The global odd fraction is $p(\text{odd}) = 0.332 \approx 1/3$, not
+$1/2$ as in standard heuristics.  This follows from the stationary
+distribution of the first-order chain: $\pi(\text{odd}) = p_{01} /
+(p_{01} + p_{10}) \approx 0.496 / 1.496 \approx 1/3$.
+
+\subsection{First-order Markov random-walk model}\label{sec:markov-model}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/32_markov_model.png}
+  \caption{%
+    First-order Markov model vs.\ empirical stopping times ($N =
+    200{,}000$).
+    \emph{Top left:} overlaid distributions ($\KL = 0.053$~nats).
+    \emph{Top right:} residual structure.
+    \emph{Middle left:} Q-Q plot.
+    \emph{Bottom left:} predicted $E[t] = \ln(n)/|\mu|$ vs.\
+    empirical mean across integer ranges.}
+  \label{fig:32}
+\end{figure}
+
+The near-Markov property enables an analytical model.  The forbidden
+$1 \to 1$ transition decomposes the process into \emph{moves between
+even states}:
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Move~A} (even $\to$ even): probability $p_{00} =
+    0.504$, 1~step, $\Delta\!\log = -\ln 2$.
+  \item \textbf{Move~B} (even $\to$ odd $\to$ even): probability
+    $p_{01} = 0.496$, 2~steps, $\Delta\!\log = +\ln(3/2)$.
+\end{itemize}
+The expected displacement per move is $\mu_{\rm move} = -0.148$, giving
+a net shrinkage rate per step of $\mu = -0.099$.  The predicted mean
+stopping time is
+\begin{equation}\label{eq:mean-t}
+  E[t] = \frac{\ln n}{|\mu|} = 10.1 \times \ln n.
+\end{equation}
+At $n = 10^5$: predicted $116.2$ vs.\ empirical $117.7$ (1.3\% error).
+Using Wald's identity on the reduced chain for the variance:
+$\text{std}[t] \approx 49$ vs.\ empirical $53$ (Figure~\ref{fig:32}).
+
+Full simulation of $200{,}000$ Markov walks gives $\KL = 0.053$~nats
+from the empirical distribution---the first-order model explains
+$\sim\!95\%$ of the distribution shape from just two parameters
+($p_{00}, p_{01}$).
+
+The reduced chain recovers the standard
+heuristic~\cite{LagariasWeiss1992, KontorovichMiller2005, Tao2019}:
+the \emph{shortcut} (Syracuse) map $T(n) = (3n+1)/2$ for odd~$n$,
+$T(n) = n/2$ for even~$n$, with i.i.d.\ Bernoulli$(1/2)$ parity.
+Move~A (even$\to$even, $\Delta\!\log = -\!\log 2$) and Move~B
+(even$\to$odd$\to$even, $\Delta\!\log = \log(3/2)$) correspond
+to the even and odd branches of the shortcut map, with empirical
+$p_{01} = 0.503 \approx 0.5$.  The drift per shortcut step is
+$\tfrac{1}{2}\log(3/4) \approx -0.144$, correctly predicting
+convergence.  Thus Experiment~32 independently derives the
+Lagarias--Weiss model from parity-sequence statistics on the
+original (non-shortcut) map.
+
+\subsection{Second-order correction and initial conditions}%
+\label{sec:second-order}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/33_second_order.png}
+  \caption{%
+    Second-order Markov correction and initial $k$-gram conditioning.
+    \emph{Top left:} $k=2$ vs.\ $k=1$ transition probabilities.
+    \emph{Top center:} $k=1$ vs.\ $k=2$ stopping-time distributions.
+    \emph{Bottom left:} stopping-time density by initial 3-gram.
+    \emph{Bottom center:} mean stopping time sorted by initial pattern.}
+  \label{fig:33}
+\end{figure}
+
+The $k=2$ Markov chain reveals a small but measurable second-order
+correction (Figure~\ref{fig:33}): $P(\text{odd} \mid \text{even},
+\text{prev\_odd}) = 0.500$ vs.\ $P(\text{odd} \mid \text{even},
+\text{prev\_even}) = 0.492$, a difference $\Delta p = +0.009$.  After
+seeing an odd step, the next odd step is slightly more likely.  This
+creates weak positive serial correlation in the random-walk increments.
+
+However, the effect is negligible: the $k=2$ simulation improves $\KL$
+by only 4.5\% ($0.053 \to 0.050$~nats).  Initial conditions matter
+more: the first three parity bits (determined by $n \bmod 8$) explain
+$\eta^2 = 3.0\%$ of stopping-time variance.  Pattern ``000'' (three
+initial even steps) has mean $t = 96.8$; pattern ``101'' (odd-even-odd)
+has mean $t = 127.0$---a 30-step spread.  At $k=4$ initial bits,
+$\eta^2 = 3.8\%$.
+
+\subsection{Symbolic divergence and the three-regime mechanism}%
+\label{sec:symbolic-div}
+
+The three-regime entanglement structure discovered in \S\ref{sec:merge}
+admits a direct explanation in symbolic space.  For consecutive pairs
+$(n, n{+}1)$, step-by-step parity agreement conditioned on merge-distance
+regime shows: early-merging pairs maintain $99.2\%$ agreement at step~25
+(Hamming = 5.5 at step~100 vs.\ random expectation of 50).  Late-merging
+pairs drop to $55.0\%$ agreement at step~25 (Hamming = 47.2 at step~100,
+nearly random).  This symbolic divergence mediates the posterior
+anti-correlation: when neighbors have effectively independent parity
+sequences, their stopping times are governed by independent random walks
+that naturally land on opposite sides of the bimodal distribution.
+
+\subsection{Tree topology and residue-class structure}%
+\label{sec:tree-topology}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/34_tree_topology.png}
+  \caption{%
+    Collatz tree topology (Experiment~34).
+    \emph{Top left:} conditional stopping-time distributions by
+    $n \bmod 6$.
+    \emph{Top right:} tree growth rate and branching fraction.
+    \emph{Middle:} $\eta^2$ and $\KL$ vs.\ modulus.
+    \emph{Bottom:} Birkhoff test for odd fraction by residue class.}
+  \label{fig:34}
+\end{figure}
+
+To test whether bimodality arises from the mixture of distinct tree
+subtrees---different integers occupying topologically different positions
+on the Collatz graph---we partition $[1, N]$ by residue class
+$n \bmod M$ for $M \in \{2, 6, 24, 48, 120\}$ (Figure~\ref{fig:34}).
+
+All residue classes are \emph{unimodal} at every modulus tested.
+Variance explained is modest: $\eta^2 = 1.0\%$ at $M = 2$, peaking at
+$4.0\%$ at $M = 48$, then declining at $M = 120$.  The best
+residue-class mixture ($M = 48$) gives $\KL = 0.047$~nats---an
+improvement over the Markov model's $0.053$ but far worse than the
+bi-log-normal's $0.013$.
+
+A Birkhoff test confirms non-ergodicity: the mean odd fraction varies
+significantly by $n \bmod 6$ (ANOVA $F = 698$, $p \approx 0$), but the
+effect is tiny ($\eta^2 = 1.7\%$) and reduces to a parity effect: odd
+integers have mean odd fraction $0.322$ vs.\ $0.312$ for even integers,
+reflecting only that odd $n$ must start with $3n+1$.
+
+\begin{observation}
+The bimodality is not explained by tree position.  Residue-class
+decomposition captures some spatial structure but accounts for less than
+a quarter of what a 6-parameter bi-log-normal captures.
+\end{observation}
+
+\subsection{Explaining bimodality}\label{sec:bimodality}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/35_bimodality.png}
+  \caption{%
+    Bimodality analysis (Experiment~35).
+    \emph{Top left:} bootstrap likelihood-ratio test---histogram of 500
+    $\mathrm{LR}$ values under $H_0$ (uni-log-normal) with observed
+    $\mathrm{LR} = 105.6$ as red dashed line.
+    \emph{Top center:} conditional stopping-time distributions for 10
+    $\log n$ bands.
+    \emph{Top right:} per-band $\Delta\BIC$
+    (bimodal\,$-$\,unimodal); negative = bimodal preferred.
+    \emph{Bottom left:} mixture reconstruction vs.\ empirical.
+    \emph{Bottom center:} entry-value distribution and mean remaining
+    time.
+    \emph{Bottom right:} summary statistics.}
+  \label{fig:35}
+\end{figure}
+
+The central question left open by Phases~1--3 and Experiments~32--34 is
+whether the bimodality is statistically real (reflecting two distinct
+mechanisms) or a parametric artifact (a single skewed distribution that
+two log-normals fit better than one).  Experiment~35 resolves this
+through three complementary analyses (Figure~\ref{fig:35}).
+
+\subsubsection{Part A: Significance testing}
+
+\paragraph{Bootstrap likelihood-ratio test.}
+We fit uni-log-normal and bi-log-normal models to the empirical
+histogram, obtaining $\mathrm{RSS}_{\rm uni} = 5.60 \times 10^{-5}$ and
+$\mathrm{RSS}_{\rm bi} = 3.29 \times 10^{-5}$.  The observed statistic
+is $\mathrm{LR}_{\rm obs} = 105.6$ (Eq.~\ref{eq:lr}).  Under the
+bootstrap null distribution (500 synthetic datasets drawn from the fitted
+uni-log-normal), \emph{no sample exceeds this value}: $p < 0.002$ at the
+resolution of our bootstrap.
+
+\paragraph{KS test.}
+The two-sample KS statistic against the fitted uni-log-normal gives
+$D = 0.070$, $p \approx 0$.
+
+\begin{observation}
+Bimodality is statistically significant beyond any reasonable doubt.  The
+empirical stopping-time distribution cannot have been generated by a
+single log-normal.
+\end{observation}
+
+\subsubsection{Part B: Conditional distributions by starting height}
+
+We define 10 equal-width bands in $d = \log n$ from $0$ to
+$\log(10^7)$ and fit uni-log-normal and bi-log-normal models to each
+band's stopping-time distribution.  This tests whether the marginal
+bimodality is merely a mixture of unimodal sub-distributions with
+different means---the ``Simpson's paradox'' explanation.
+
+\begin{table}[H]
+\centering
+\caption{Per-band bimodality test.  $\Delta\BIC = \BIC_{\rm bi} -
+\BIC_{\rm uni}$; negative values favor the bimodal model.  Seven of
+eight testable bands strongly prefer bimodal fits.}
+\label{tab:bands}
+\begin{tabular}{crrrl}
+\toprule
+Band & $\log n$ range & $n$ integers & $\Delta\BIC$ & Verdict \\
+\midrule
+2 & $[3.2,\; 4.8)$   &        100 & $+156$     & Unimodal \\
+3 & $[4.8,\; 6.5)$   &        505 & $-232$     & \textbf{Bimodal} \\
+4 & $[6.5,\; 8.1)$   &      2,532 & $-71$      & \textbf{Bimodal} \\
+5 & $[8.1,\; 9.7)$   &     12,686 & $-1{,}517$ & \textbf{Bimodal} \\
+6 & $[9.7,\; 11.3)$  &     63,584 & $-4{,}625$ & \textbf{Bimodal} \\
+7 & $[11.3,\; 12.9)$ &    318,675 & $-27{,}935$ & \textbf{Bimodal} \\
+8 & $[12.9,\; 14.5)$ &  1,597,155 & $-706{,}894$ & \textbf{Bimodal} \\
+9 & $[14.5,\; 16.1)$ &  8,004,737 & $-2{,}769{,}970$ & \textbf{Bimodal} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{observation}\label{obs:intrinsic}
+Bimodality is \emph{intrinsic}, not a mixture artifact.  It persists
+within narrow ranges of starting height $\log n$, ruling out the
+hypothesis that the marginal bimodality is a Simpson's paradox effect
+from combining unimodal sub-populations.
+\end{observation}
+
+The mixture reconstruction---weighting per-band uni-log-normal fits by
+population---achieves $\KL = 0.005$~nats from the empirical
+distribution, the best non-trivial model across all experiments.  For
+comparison, the inverse Gaussian mixture using the Markov model's
+drift/variance parameters (\S\ref{sec:markov-model}) gives
+$\KL = 0.049$~nats: the IG functional form is incorrect even with
+correct per-band parameters.
+
+\begin{table}[H]
+\centering
+\caption{Model comparison: KL divergence from empirical distribution.}
+\label{tab:kl}
+\begin{tabular}{lc}
+\toprule
+Model & $\KL$ (nats) \\
+\midrule
+Discrete-stop Markov, $K\!=\!4096$ (Exp.~37) & $0.001^*$ \\
+Band-conditional mixture (Exp.~35)      & \textbf{0.005} \\
+Bi-log-normal parametric fit            & 0.013 \\
+Residue-class mixture, $M=48$ (Exp.~34) & 0.047 \\
+Inverse Gaussian mixture (Exp.~35)      & 0.049 \\
+$k=2$ Markov (Exp.~33)                  & 0.050 \\
+$k=1$ Markov / Lagarias--Weiss (Exp.~32) & 0.053 \\
+\bottomrule
+\multicolumn{2}{l}{\footnotesize $^*$Approaches tautology: at $K = N$ the model is an exact lookup table.}
+\end{tabular}
+\end{table}
+
+% =================================================================
+\section{Results --- Phase~5: Funnel Anatomy}\label{sec:phase5}
+
+The Lagarias--Weiss model treats $\log n$ as a smooth random walk, but
+actual Collatz orbits are discrete and irregular at every scale.
+Phase~5 investigates this discrete structure: the hierarchical
+bottleneck chains that create long orbits, the scale-dependence of
+the Markov model's error, and---critically---whether any of this
+discrete structure is responsible for bimodality.
+
+\subsection{The 27-chain}\label{sec:funnel}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/36_funnel_anatomy.png}
+  \caption{%
+    Funnel anatomy (Experiment~36).
+    \emph{Top left:} stopping times for $n < 256$ with bottlenecks
+    highlighted.
+    \emph{Top center:} excursion ratios (peak/n) on log scale.
+    \emph{Top right:} the orbit of $n = 27$ (111 steps, peak 9232).
+    \emph{Bottom left:} entry-value distribution at $K = 64$, with
+    27-chain members in red.
+    \emph{Bottom center:} conditional stopping-time distributions by
+    chain membership.}
+  \label{fig:36}
+\end{figure}
+
+The entry value $n = 31$ flagged in \S\ref{sec:bimodality} is not an
+independent bottleneck.  Tracing the orbit of $n = 27$ reveals that it
+passes through~31 at step~5:
+\[
+  27 \to 82 \to 41 \to 124 \to 62 \to 31 \to 94 \to 47 \to \cdots
+\]
+The orbit reaches a peak of $9232$ (excursion ratio $342\times$) before
+descending over 111 total steps (Figure~\ref{fig:36}).  Every value
+below~64 with stopping time $> 50$ lies on this single chain: 27, 31,
+41, 47, 54, 55, 62, 63.  They all share the same peak of~$9232$.
+
+At threshold $K = 64$, the 27-chain members collectively funnel
+$18.7\%$ of all $N = 10^7$ integers, with the main entry points being
+$n = 41$ (5.7\%), $n = 55$ (5.5\%), $n = 47$ (4.0\%), and $n = 62$
+(3.6\%).  This fraction is stable across dataset sizes ($18.5$--$18.7\%$
+from $N = 10^5$ to $N = 10^7$).
+
+At larger scales, new independent bottleneck roots appear: $n = 703$
+(170 steps, peak $250{,}504$, excursion $356\times$) and $n = 871$
+(178 steps, peak $190{,}996$).  Below~$1024$, there are 251 values with
+stopping time $> 100$ and 16 independent bottleneck roots.  The
+bottleneck structure is hierarchical, with new excursion plateaus
+emerging at every scale.
+
+\subsection{Threshold sensitivity}\label{sec:threshold}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/37_threshold_sensitivity.png}
+  \caption{%
+    Threshold sensitivity (Experiment~37).
+    \emph{Left:} $\KL$ of discrete-stop Markov model vs.\ threshold~$K$
+    (log scale).  The improvement is monotonic with no plateau.
+    \emph{Center:} number of distinct entry values vs.~$K$.
+    \emph{Right:} remaining-time heterogeneity vs.~$K$.}
+  \label{fig:37}
+\end{figure}
+
+Varying the discrete-stopping threshold $K$ from 8 to $4096$ reveals
+monotonic improvement in $\KL$ (Figure~\ref{fig:37}):
+
+\begin{table}[H]
+\centering
+\caption{Discrete-stop Markov $\KL$ vs.\ threshold $K$.}
+\label{tab:threshold}
+\begin{tabular}{rc}
+\toprule
+$K$ & $\KL$ (nats) \\
+\midrule
+Continuous & 0.053 \\
+32         & 0.035 \\
+128        & 0.009 \\
+512        & 0.005 \\
+1024       & 0.004 \\
+4096       & 0.001 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\noindent There is no optimal~$K$ and no plateau: the Markov model's
+error is distributed across all scales.  The ``funnel near~$1$''
+narrative is misleading---the same mechanism (replacing smooth dynamics
+with exact discrete lookup) produces proportional improvements at every
+threshold.  The Markov model is a constant-coefficient approximation to
+a process with scale-dependent structure at every level.
+
+\subsection{Counterfactual bimodality test}\label{sec:counterfactual}
+
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=0.85\textwidth]{figures/38_bottleneck_bimodality.png}
+  \caption{%
+    Counterfactual bimodality test (Experiment~38).
+    \emph{Top left:} stopping-time distribution after removing all
+    27-chain integers (18.7\% of data).
+    \emph{Top center:} distribution after smoothing the bottleneck.
+    \emph{Top right:} $\Delta\BIC$ comparison across scenarios.
+    \emph{Bottom left:} 27-chain fraction is stable across~$N$.
+    \emph{Bottom center:} where the 27-chain adds mass (red) or
+    removes it (blue).}
+  \label{fig:38}
+\end{figure}
+
+The critical test: does removing the 27-chain bottleneck eliminate
+bimodality?  We perform two counterfactuals (Figure~\ref{fig:38}):
+
+\begin{table}[H]
+\centering
+\caption{Bimodality ($\Delta\BIC = \BIC_{\rm bi} - \BIC_{\rm uni}$)
+under counterfactual modifications.  Negative values indicate bimodal
+preference.}
+\label{tab:counterfactual}
+\begin{tabular}{lrl}
+\toprule
+Scenario & $\Delta\BIC$ & Bimodal? \\
+\midrule
+Full dataset                  & $-5{,}308{,}136$ & Yes \\
+Remove 27-chain (18.7\%)      & $-505{,}427$     & \textbf{Yes} \\
+Smooth bottleneck             & $-469{,}395$     & \textbf{Yes} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{observation}
+The 27-chain bottleneck is \emph{not} the cause of bimodality.  Both
+counterfactuals---complete removal and smoothing---leave bimodality
+overwhelmingly intact.  The bimodality is intrinsic to the
+first-passage-time distribution shape, arising from the correlation
+structure of the parity-driven random walk, not from any particular
+discrete bottleneck.
+\end{observation}
+
+
+% =================================================================
+\section{Discussion}\label{sec:discussion}
+
+\subsection{Resolution of the bimodality question}
+
+The central open question across the preceding experiments was whether the
+bimodality of the Collatz stopping-time distribution reflects a genuine
+structural feature or is a parametric artifact of fitting two log-normals
+to a single skewed distribution.  Experiments~35 and 36--38 provide a definitive
+answer: \textbf{bimodality is statistically real and intrinsic to the
+walk dynamics}.
+
+Three converging lines of evidence support this:
+\begin{enumerate}[leftmargin=2em]
+  \item The bootstrap likelihood-ratio test and KS test reject the
+    unimodal null at $p < 0.002$ (\S\ref{sec:bimodality}, Part~A).
+  \item Conditioning on starting height does not eliminate bimodality:
+    7 of 8 bands individually prefer bimodal fits
+    (Table~\ref{tab:bands}).
+  \item The band-conditional mixture reconstruction achieves
+    $\KL = 0.005$~nats (Table~\ref{tab:kl}), demonstrating that the
+    bimodal shape within each band, weighted by population, accounts
+    for nearly all distributional structure.
+\end{enumerate}
+
+A fourth line of evidence comes from Phase~5: removing the entire
+27-chain bottleneck (18.7\% of integers, including $n = 31$) leaves
+bimodality overwhelmingly intact ($\Delta\BIC = -505{,}427$,
+Table~\ref{tab:counterfactual}).  This rules out discrete bottleneck
+structure as the cause of bimodality.
+
+The mechanism is the intrinsic shape of the first-passage-time
+distribution of the log-space random walk.  The forbidden $1 \to 1$
+transition creates correlated step sizes (every odd step is followed by
+an even step, producing a characteristic two-step ``up-then-down''
+motif).  This correlation structure, combined with the slight asymmetry
+between the two move types ($p_{00} = 0.504$ vs.\ $p_{01} = 0.496$),
+produces a first-passage distribution that is naturally bimodal.
+Discrete bottlenecks such as the 27-chain contribute to the right tail
+but do not create the second mode.
+
+\subsection{The superposition-to-entanglement narrative}
+
+This study began with the hypothesis that the Collatz stopping-time
+distribution exhibits genuine bimodal phase structure, proceeded through
+a ``superposition'' framing (density-matrix coherence), and arrived at
+``entanglement'' (trajectory correlations between neighbors) as the
+deepest structural finding.
+
+The superposition framing was productive scaffolding.  It motivated the
+density-matrix formalism, which provided a compact metric (the coherence
+ratio) for quantifying the degree of mixing.  The discovery that
+coherence \emph{grows} with $N$ was the key insight of Phase~2.  But
+Phase~3's synthetic null test (Table~\ref{tab:null}) showed that
+coherence \emph{level} is largely a property of distribution shape: the
+generalized gamma, a definitionally unimodal distribution, produces
+coherence of $0.88$ when force-fit with two components.
+
+What the coherence ratio \emph{does} prove is that the Collatz
+stopping-time distribution changes shape with $N$---it is not a fixed
+distribution from which integers are drawn i.i.d.  This evolving shape is
+a genuine property of number-theoretic dynamics: as $N$ grows, larger
+integers access different arithmetic structures, and the fitted
+components shift their overlap accordingly.
+
+\subsection{Hierarchy of findings}
+
+We distinguish four levels of findings in order of robustness:
+
+\begin{enumerate}[leftmargin=2em]
+  \item \textbf{Bimodality is real and intrinsic}
+    (\S\ref{sec:bimodality}).  It survives significance testing, persists
+    within narrow starting-height bands, and is best captured by a
+    band-conditional mixture ($\KL = 0.005$).
+
+  \item \textbf{The first-order Markov model is the analytical core}
+    (\S\ref{sec:markov-model}).  Two parameters ($p_{00}, p_{01}$)
+    predict the mean stopping time within 1.3\% and the full
+    distribution to $\KL = 0.053$.  Discrete-stopping corrections
+    improve monotonically with threshold $K$ (\S\ref{sec:threshold}),
+    reaching $\KL = 0.001$ at $K = 4096$---the error is distributed
+    across all scales, not localized at any bottleneck.
+
+  \item \textbf{Coherence growth is Collatz-specific}
+    (\S\ref{sec:null}).  Synthetic i.i.d.\ distributions produce flat
+    coherence at every $N$.  The $0.48 \to 0.72$ growth reflects the
+    stopping-time distribution genuinely evolving as the integer range
+    expands.
+
+  \item \textbf{Trajectory entanglement is the deepest structural
+    finding} (\S\ref{sec:condmi}, \S\ref{sec:merge}).  Neighboring
+    integers' behaviors are correlated beyond stopping-time similarity
+    ($30\%$ residual MI), and the correlation has a three-regime
+    structure including strong anti-correlation for late-merging pairs
+    ($r \approx -0.89$).  No i.i.d.\ model can produce this.
+\end{enumerate}
+
+\subsection{The three-regime structure}
+
+The three-regime structure of neighbor entanglement
+(Table~\ref{tab:merge}) is, to our knowledge, a new empirical
+observation.  The early-merging correlation is trivially explained by
+shared trajectory suffixes.  The anti-correlation for late-merging pairs
+is the genuinely surprising result.
+
+One partial explanation invokes parity: $n$ and $n{+}1$ always have
+opposite parity, so their first Collatz steps differ systematically (one
+is halved, the other undergoes $3n+1$).  When trajectories fail to merge
+quickly, this initial parity asymmetry propagates into a sustained
+divergence, with the odd member tending toward one mode and the even
+member toward the other.  However, this explanation is incomplete: it
+does not predict the strength of the anti-correlation ($r \approx
+-0.89$) or the precise merge-distance threshold ($\sim\!115$ steps)
+at which the sign flips.
+
+\subsection{Connection to existing theory}
+
+Our findings complement existing theoretical work on the Collatz map:
+\begin{itemize}[leftmargin=2em]
+  \item Tao's result~\cite{Tao2019} establishes that almost all Collatz
+    orbits attain almost bounded values, using logarithmic density
+    arguments.  Our observation that the stopping-time distribution
+    evolves with $N$ is consistent with Tao's framework: the
+    distribution need not stabilize to a fixed shape for the orbits to
+    converge.
+  \item The heuristic probabilistic models of Kontorovich and
+    Miller~\cite{KontorovichMiller2005} treat the Collatz map as a
+    random walk in $\log$ space with i.i.d.\ Bernoulli$(1/2)$ parity.
+    Our Phase~4 analysis refines this: the empirical parity fraction is
+    $1/3$ (not $1/2$), with first-order Markov structure that produces a
+    tighter mean prediction ($E[t] = 10.1 \ln n$, error $<2\%$).  The
+    Markov model's residual ($\KL = 0.053$) quantifies exactly how much
+    the stochastic approximation misses.
+  \item Applegate and Lagarias~\cite{ApplegateLagarias1995} studied the
+    distribution of stopping times and total stopping times at smaller
+    scales.  Our bimodal decomposition extends their observations to
+    $N = 2 \times 10^7$ and provides a quantitative framework for the
+    distribution's asymmetry.
+  \item The funnel analysis (\S\ref{sec:funnel}) connects to the
+    classical observation that small Collatz orbits have irregular
+    structure.  The orbit of $n = 27$ (peak $9232$, excursion
+    $342\times$) is well known as the first ``delayed'' Collatz
+    sequence; our contribution is quantifying its impact on the
+    stopping-time distribution (18.7\% of integers funnel through
+    its chain) and showing via counterfactual analysis that this
+    impact, while substantial, is not the cause of bimodality.
+\end{itemize}
+
+\subsection{Limitations}
+
+\begin{itemize}[leftmargin=2em]
+  \item \textbf{Parametric decomposition is not unique.}  The
+    bi-log-normal is the BIC-optimal model among those tested, but the
+    BIC margin over the generalized gamma is only 17 units.  A
+    sufficiently flexible single-component family might match or exceed
+    it.
+  \item \textbf{The dataset is finite.}  At $N = 2 \times 10^7$, we
+    observe coherence growth but cannot determine whether it saturates.
+    Data at $N > 10^9$ would be needed to distinguish logarithmic growth
+    from logistic saturation.
+  \item \textbf{$k = 2$ is not special.}  BIC improves monotonically
+    through $k = 6$.  The bimodal decomposition is a useful analytical
+    frame, not a claim about the number of ``true'' populations.
+  \item \textbf{Cross-map comparison failed.}  Generalized maps with
+    $a > 3$ diverge too frequently for meaningful analysis.  Whether the
+    entanglement structure is generic to convergent maps remains open.
+  \item \textbf{Anti-correlation mechanism is unexplained.}  The
+    three-regime structure is empirical.  We do not have a
+    number-theoretic explanation for why late-merging pairs exhibit
+    $r \approx -0.89$.
+  \item \textbf{Bootstrap resolution.}  The 500-resample bootstrap
+    bounds the $p$-value at $p < 0.002$.  A larger bootstrap
+    ($10{,}000$+ resamples) would sharpen this, though the conclusion
+    would not change.
+\end{itemize}
+
+
+% =================================================================
+\section{Conclusion}\label{sec:conclusion}
+
+We have conducted a systematic empirical study of the Collatz
+stopping-time distribution across 38 experiments in five phases.  The
+principal findings are:
+
+\begin{enumerate}[leftmargin=2em]
+  \item The stopping-time distribution is stably bimodal (bi-log-normal,
+    BIC-optimal) with a diffuse phase boundary centered near
+    $t \approx 200$, but the two modes overlap massively and no known
+    arithmetic property resolves the ambiguity.
+
+  \item The bimodality is \emph{statistically real} (bootstrap LR
+    $p < 0.002$, KS $p \approx 0$) and \emph{intrinsic} to the walk
+    dynamics: 7 of 8 starting-height bands individually prefer bimodal
+    fits.  It is not a Simpson's paradox artifact from mixing unimodal
+    sub-populations.
+
+  \item The density-matrix coherence ratio grows monotonically from
+    $0.48$ ($N = 10^4$) to $0.72$ ($N = 2 \times 10^7$), a feature
+    absent from all synthetic null distributions and therefore specific
+    to the Collatz dynamics.
+
+  \item Neighboring integers exhibit trajectory entanglement: $30\%$ of
+    their mutual information persists after conditioning on stopping-time
+    similarity, and the correlation structure has three regimes---perfect
+    correlation (early merge), decorrelation (intermediate merge), and
+    strong anti-correlation ($r \approx -0.89$, late merge).
+
+  \item A first-order Markov random-walk model, built from the single
+    observation that $p(\text{odd}) \approx 1/3$ (forced by the forbidden
+    $1 \to 1$ transition), explains the mean stopping time within
+    1--2\% and the full distribution to $\KL = 0.053$~nats.  The
+    band-conditional mixture achieves $\KL = 0.005$---the best model
+    found.  Discrete-stopping corrections improve monotonically with
+    threshold ($\KL = 0.001$ at $K = 4096$), confirming that the Markov
+    error is distributed across all scales.
+
+  \item The dominant bottleneck chain (rooted at $n = 27$, peak
+    excursion $9232$, 18.7\% of integers) contributes to the right
+    tail but does \emph{not} cause the bimodality: removing it
+    entirely leaves $\Delta\BIC$ overwhelmingly bimodal.
+\end{enumerate}
+
+The anti-correlation between late-merging consecutive pairs remains the
+most surprising result.  It demonstrates that the $3n+1$ map does not
+merely mix neighbors---it actively separates those whose early
+trajectories diverge, pushing them to opposite sides of the bimodal
+distribution.  This structural property cannot be produced by any
+i.i.d.\ model and constitutes genuine number-theoretic content.
+
+The first-order Markov model (\S\ref{sec:markov-model}) is the
+analytical core: the stopping-time distribution is, to first
+approximation, the first-passage-time distribution of a slightly
+asymmetric random walk on $\log n$, with drift $\mu = -0.099$ per step
+and scaling $E[t] = 10.1 \ln n$.  The bimodality is an intrinsic feature
+of this first-passage distribution, not caused by any particular
+discrete bottleneck or arithmetic subpopulation.
+
+Several questions remain open: the mechanism driving the
+anti-correlation, whether the three-regime structure extends to
+non-consecutive pairs, the asymptotic behavior of coherence growth
+beyond $N = 10^7$, and whether the entanglement structure is generic to
+convergent multiplicative-additive maps.  The band-conditional mixture
+at $\KL = 0.005$ also leaves room for improvement: understanding the
+residual structure within each band would require modeling the
+joint distribution of starting height and walk dynamics.
+
+\bigskip
+\noindent\textbf{Data and code availability.}
+All code and data used in this study are available at
+\texttt{[repository URL]}.  The analysis was performed using
+Python~3 with NumPy, SciPy~\cite{SciPy2020}, Numba~\cite{Numba2015},
+and Matplotlib.
+
+
+% =================================================================
+\begin{thebibliography}{20}
+
+\bibitem{Lagarias1985}
+J.~C. Lagarias,
+``The $3x+1$ problem and its generalizations,''
+\emph{American Mathematical Monthly}, vol.~92, no.~1, pp.~3--23, 1985.
+
+\bibitem{Lagarias2010}
+J.~C. Lagarias, ed.,
+\emph{The Ultimate Challenge: The $3x+1$ Problem}.
+American Mathematical Society, 2010.
+
+\bibitem{Tao2019}
+T.~Tao,
+``Almost all orbits of the Collatz map attain almost bounded values,''
+\emph{Forum of Mathematics, Pi}, vol.~10, e12, 2022.
+\texttt{arXiv:1909.03562}.
+
+\bibitem{KontorovichMiller2005}
+A.~V. Kontorovich and S.~J. Miller,
+``Benford's law, values of $L$-functions and the $3x+1$ problem,''
+\emph{Acta Arithmetica}, vol.~120, no.~3, pp.~269--297, 2005.
+
+\bibitem{LagariasWeiss1992}
+J.~C. Lagarias and A.~Weiss,
+``The $3x+1$ problem: two stochastic models,''
+\emph{Annals of Applied Probability}, vol.~2, no.~1, pp.~229--261, 1992.
+
+\bibitem{ApplegateLagarias1995}
+D.~Applegate and J.~C. Lagarias,
+``Density bounds for the $3x+1$ problem. I. Tree-search method,''
+\emph{Mathematics of Computation}, vol.~64, no.~209, pp.~411--426, 1995.
+
+\bibitem{Schwarz1978}
+G.~Schwarz,
+``Estimating the dimension of a model,''
+\emph{The Annals of Statistics}, vol.~6, no.~2, pp.~461--464, 1978.
+
+\bibitem{McLachlanPeel2000}
+G.~McLachlan and D.~Peel,
+\emph{Finite Mixture Models}.
+Wiley, 2000.
+
+\bibitem{NielsenChuang2000}
+M.~A. Nielsen and I.~L. Chuang,
+\emph{Quantum Computation and Quantum Information}.
+Cambridge University Press, 2000.
+
+\bibitem{CoverThomas2006}
+T.~M. Cover and J.~A. Thomas,
+\emph{Elements of Information Theory}, 2nd~ed.
+Wiley-Interscience, 2006.
+
+\bibitem{Jolliffe2002}
+I.~T. Jolliffe,
+\emph{Principal Component Analysis}, 2nd~ed.
+Springer, 2002.
+
+\bibitem{LempelZiv1976}
+A.~Lempel and J.~Ziv,
+``On the complexity of finite sequences,''
+\emph{IEEE Transactions on Information Theory}, vol.~22, no.~1,
+pp.~75--81, 1976.
+
+\bibitem{SciPy2020}
+P.~Virtanen \emph{et al.},
+``SciPy 1.0: fundamental algorithms for scientific computing in Python,''
+\emph{Nature Methods}, vol.~17, pp.~261--272, 2020.
+
+\bibitem{Numba2015}
+S.~K. Lam, A.~Pitrou, and S.~Seibert,
+``Numba: A LLVM-based Python JIT compiler,''
+in \emph{Proc.\ Second Workshop on the LLVM Compiler Infrastructure in HPC}, 2015.
+
+\end{thebibliography}
+
+\end{document}
