@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document reports the results of 38 experiments across five phases, probing the
+This document reports the results of 42 experiments across five phases, probing the
 hypothesis that the Collatz stopping-time distribution has a genuine **superposition** structure.
 The investigation began by asking whether integers can be partitioned into "fast" and "slow" populations, passed through a superposition framing (density matrix coherence),
 and arrived at a sharper conclusion: the central phenomenon is **entanglement** —
@@ -12,7 +12,7 @@ structured correlations between neighboring integers' Collatz behavior that cann
 **Fitting method:** BIC tournament over four models (Uni-Gaussian, Bi-Gaussian,
 Uni-Log-normal, Bi-Log-normal). Winner: **Bi-Log-normal**.
 **Code:** `collatz_core.py` (library), `phase1_preliminary.py`, `phase2_superposition.py`,
-`phase3_confirmation.py`, `phase4_dynamics.py`.
+`phase3_confirmation.py`, `phase4_dynamics.py`, `phase5_funnel.py`.
 
 | Phase | Script | Experiments | Focus |
 |:-----:|--------|:-----------:|-------|
@@ -20,11 +20,7 @@ Uni-Log-normal, Bi-Log-normal). Winner: **Bi-Log-normal**.
 | 2 | `phase2_superposition.py` | 19–21 | Entanglement: trajectory posteriors, conditional MI, density matrix |
 | 3 | `phase3_confirmation.py` | 22–26 | Confirmation: stress-testing the findings from Phase 2 |
 | 4 | `phase4_dynamics.py` | 27–35 | Symbolic dynamics: parity-sequence structure, Markov model, tree topology, bimodality |
-| 5 | `phase5_funnel.py` | 36–38 | Funnel anatomy: orbit chains, bottleneck census, counterfactual bimodality tests |
-| 5 | `exp39_spectral.py` | 39 | Spectral analysis of parity sequences |
-| 5 | `exp40_local_drift.py` | 40 | Local drift rate vs orbit height |
-| 5 | `exp41_orbit_topology.py` | 41 | Orbit topology bifurcation (peak/excursion) |
-| 5 | `exp42_commitment.py` | 42 | Commitment point analysis |
+| 5 | `phase5_funnel.py` | 36–42 | Funnel anatomy, spectral analysis, drift, orbit topology, commitment |
 
 ---
 

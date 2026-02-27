@@ -43,7 +43,7 @@ python phase4_dynamics.py       # Exp 27–35
 python phase5_funnel.py         # Exp 36–42
 ```
 
-Phase 5 runs experiments 36–38 on 10M integers, then 39–42 on a 200K subset. Total runtime is ~20 minutes on a modern laptop. Standalone scripts (`exp39_spectral.py`, `exp40_local_drift.py`, `exp41_orbit_topology.py`, `exp42_commitment.py`) can also be run individually.
+Phase 5 runs experiments 36–38 on 10M integers, then 39–42 on a 200K subset. Total runtime is ~20 minutes on a modern laptop.
 
 ## Project structure
 
