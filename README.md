@@ -40,10 +40,10 @@ python phase1_preliminary.py    # Exp 1–18
 python phase2_superposition.py  # Exp 19–21
 python phase3_confirmation.py   # Exp 22–26
 python phase4_dynamics.py       # Exp 27–35
-python phase5_funnel.py         # Exp 36–42
+python phase5_structure.py       # Exp 36–43
 ```
 
-Phase 5 runs experiments 36–38 on 10M integers, then 39–42 on a 200K subset. Total runtime is ~20 minutes on a modern laptop.
+Phase 5 runs experiments 36–38 on 10M integers, then 39–42 on a 200K subset, then 43 (standalone walk ablation). Total runtime is ~20 minutes on a modern laptop.
 
 ## Project structure
 
@@ -53,10 +53,10 @@ phase1_preliminary.py     Experiments 1–18
 phase2_superposition.py   Experiments 19–21
 phase3_confirmation.py    Experiments 22–26
 phase4_dynamics.py        Experiments 27–35
-phase5_funnel.py          Experiments 36–42
+phase5_structure.py       Experiments 36–43
 experiments.md            Full writeup with all figures and findings
 manuscript.tex            Paper draft
-figures/                  All 42 experiment figures
+figures/                  All 43 experiment figures
 ```
 
 ## Detailed results

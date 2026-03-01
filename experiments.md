@@ -2,7 +2,7 @@
 
 ## Overview
 
-This document reports the results of 42 experiments across five phases, probing the
+This document reports the results of 46 experiments across five phases, probing the
 hypothesis that the Collatz stopping-time distribution has a genuine **superposition** structure.
 The investigation began by asking whether integers can be partitioned into "fast" and "slow" populations, passed through a superposition framing (density matrix coherence),
 and arrived at a sharper conclusion: the central phenomenon is **entanglement** —
@@ -12,7 +12,7 @@ structured correlations between neighboring integers' Collatz behavior that cann
 **Fitting method:** BIC tournament over four models (Uni-Gaussian, Bi-Gaussian,
 Uni-Log-normal, Bi-Log-normal). Winner: **Bi-Log-normal**.
 **Code:** `collatz_core.py` (library), `phase1_preliminary.py`, `phase2_superposition.py`,
-`phase3_confirmation.py`, `phase4_dynamics.py`, `phase5_funnel.py`.
+`phase3_confirmation.py`, `phase4_dynamics.py`, `phase5_structure.py`.
 
 | Phase | Script | Experiments | Focus |
 |:-----:|--------|:-----------:|-------|
@@ -20,7 +20,7 @@ Uni-Log-normal, Bi-Log-normal). Winner: **Bi-Log-normal**.
 | 2 | `phase2_superposition.py` | 19–21 | Entanglement: trajectory posteriors, conditional MI, density matrix |
 | 3 | `phase3_confirmation.py` | 22–26 | Confirmation: stress-testing the findings from Phase 2 |
 | 4 | `phase4_dynamics.py` | 27–35 | Symbolic dynamics: parity-sequence structure, Markov model, tree topology, bimodality |
-| 5 | `phase5_funnel.py` | 36–42 | Funnel anatomy, spectral analysis, drift, orbit topology, commitment |
+| 5 | `phase5_structure.py` | 36–46 | Funnel anatomy, spectral analysis, drift, topology, walk ablation, HMM, Syracuse basins |
 
 ---
 
@@ -987,7 +987,7 @@ This is a genuine structural property of the 3n+1 dynamics.
 - **Initial 4-gram conditioning**: η² = 3.78%. Variance explained grows slowly with k.
 - **Classification by initial pattern**: 000 = FAST (mean 96.8), 001 = FAST (mean 108.2), 010 = neutral (114.6), 100 = neutral (114.7), 101 = SLOW (127.0).
 
-**Comment:** This experiment resolves the question of whether the 0.014 bits of non-Markov memory (Exp 27) explains bimodality. It does not. The second-order Markov correction (Δp = 0.009) produces a 4.5% KL improvement — real but negligible. Initial conditions (n mod 8) create a 30-step spread in mean stopping time and explain ~3% of variance, but 97% of the variance comes from the stochastic walk itself. The bimodality is not a second-order effect sitting on top of Markov — it is the natural shape of the first-passage-time distribution of a slightly asymmetric random walk (Move A probability 0.504 vs Move B probability 0.496). The first-order model at KL = 0.053 is essentially the whole story.
+**Comment:** This experiment resolves the question of whether the 0.014 bits of non-Markov memory (Exp 27) explains bimodality. It does not. The second-order Markov correction (Δp = 0.009) produces a 4.5% KL improvement — real but negligible. Initial conditions (n mod 8) create a 30-step spread in mean stopping time and explain ~3% of variance, but 97% of the variance comes from the stochastic walk itself. The bimodality is not a second-order Markov effect. (Note: Exp 43 later showed the first-order walk is itself unimodal — bimodality arises from discrete arithmetic, not the walk's FPT shape.)
 
 ---
 
@@ -1015,7 +1015,7 @@ This is a genuine structural property of the 3n+1 dynamics.
 
 - **Part D — Birkhoff test:** ANOVA F = 698 (p ≈ 0), confirming that odd fraction varies significantly by n mod 6. But η² = 1.7% — the between-class variance is tiny. The six classes collapse into two groups by parity: odd integers (n ≡ 1, 3, 5 mod 6) have mean odd fraction ≈ 0.322, even integers (n ≡ 0, 2, 4 mod 6) have ≈ 0.312. This is not a mod-6 tree effect — it's simply that odd n must start with 3n+1 (odd step) while even n starts with n/2 (even step), biasing the first parity bit. The Birkhoff deviation from 1/3 is real but it splits by n mod 2, not by tree position.
 
-**Comment:** The hypothesis that bimodality arises from the mixture of distinct tree subtrees is **not supported**. While residue-class partitioning does explain some variance (up to 4%), this is modest and non-monotonic in M. All individual classes remain unimodal. The residue-class mixture improves KL by ~10% over Markov, but the bi-log-normal fit at KL = 0.013 is 4× better — meaning bimodality is *not* captured by tree position alone. The Birkhoff test shows a statistically significant but tiny (1.7%) dependence of odd fraction on residue class, and this is entirely driven by the parity of n itself, not deeper tree structure. The bimodal structure appears intrinsic to the random-walk dynamics, not to the spatial arrangement of integers on the Collatz tree. This aligns with Experiment 32's finding that the first-order Markov model already captures 95% of the distribution — the remaining 5% includes both tree-position effects (~10% of the residual) and the bimodal shape (best captured parametrically, not by spatial decomposition).
+**Comment:** The hypothesis that bimodality arises from the mixture of distinct tree subtrees is **not supported**. While residue-class partitioning does explain some variance (up to 4%), this is modest and non-monotonic in M. All individual classes remain unimodal. The residue-class mixture improves KL by ~10% over Markov, but the bi-log-normal fit at KL = 0.013 is 4× better — meaning bimodality is *not* captured by tree position alone. The Birkhoff test shows a statistically significant but tiny (1.7%) dependence of odd fraction on residue class, and this is entirely driven by the parity of n itself, not deeper tree structure. The bimodal structure is not captured by tree position alone. The first-order Markov model captures 95% of the distribution (Exp 32), and the remaining 5% includes both tree-position effects (~10% of the residual) and the bimodal shape. (Note: Exp 43 later showed the walk itself is unimodal — bimodality resides in the discrete arithmetic, which tree-position partially but insufficiently captures.)
 
 ---
 
@@ -1039,13 +1039,13 @@ This is a genuine structural property of the 3n+1 dynamics.
 
 - **Part B — Conditional distributions by log(n) band:** 7 of 8 bands with ≥100 integers show ΔBIC < −10 (strong bimodal preference). Only the smallest band (log(n) ∈ [3.2, 4.8), n = 100 integers) prefers unimodal, likely due to insufficient data. The bimodality *persists within narrow ranges of starting values* — it is not simply a mixture effect from combining integers with different starting heights. The band-conditional mixture reconstruction achieves KL = 0.005 nats, the best fit of any model tested (vs bi-log-normal 0.013, residue-class 0.047, Markov 0.053). The IG mixture (using Exp 32 drift/variance parameters) gives KL = 0.049, comparable to the Markov model — the IG shape is fundamentally wrong even with correct per-band parameters.
 
-**Comment:** This experiment resolves the central question left open by Experiments 17 and 32–34. The bimodality is **statistically real** (not a parametric artifact) and **intrinsic to the walk dynamics** (not a mixture effect from starting heights). The key evidence is that 7/8 log(n) bands individually show bimodal preference. The band-conditional mixture (KL = 0.005) is the best model of the stopping-time distribution across all experiments — better than any parametric fit, Markov simulation, or residue-class decomposition.
+**Comment:** This experiment resolves the central question left open by Experiments 17 and 32–34. The bimodality is **statistically real** (not a parametric artifact) and **not a mixture effect from starting heights** (7/8 bands individually prefer bimodal fits). The band-conditional mixture (KL = 0.005) is the best model of the stopping-time distribution across all experiments. (Note: Exp 43 later showed the bimodality is also not intrinsic to the walk dynamics — the Markov walk is unimodal. The bimodality arises from discrete arithmetic structure.)
 
 ---
 
 ---
 
-# Phase 5 — Funnel Anatomy (`phase5_funnel.py`)
+# Phase 5 — Funnel Anatomy (`phase5_structure.py`)
 
 ## Experiment 36 — Funnel Anatomy: Orbit Chains and Bottleneck Census
 
@@ -1252,8 +1252,9 @@ This is a genuine structural property of the 3n+1 dynamics.
     Δp = +0.009: after an odd step, the next odd is slightly more likely (Experiment 33).
     This produces 4.5% KL improvement (0.053 → 0.050). Initial 3-gram explains η² = 3%
     of stopping-time variance (pattern 000: mean 97, pattern 101: mean 127). But 97% of
-    variance comes from the stochastic walk. Bimodality is not a second-order effect — it
-    is the natural shape of the first-passage-time distribution of the first-order walk.
+    variance comes from the stochastic walk. Bimodality is not a second-order effect —
+    but Exp 43 later showed it is also not the natural FPT shape (the Markov walk is
+    unimodal); it arises from discrete arithmetic structure.
 
 22. **Residue-class decomposition captures ~10% more than the Markov model but misses
     bimodality.** All residue classes (mod 2 through mod 120) have unimodal stopping-time
@@ -1311,19 +1312,19 @@ This is a genuine structural property of the 3n+1 dynamics.
 
 **What it shows:**
 - Panel A: Mean power spectra (semilogy) for fast (blue) and slow (red) parity sequences, with shaded divergence region
-- Panel B: Spectral ratio (slow/fast) across normalized frequency, with demon frequency f* marked
-- Panel C: Drift autocorrelation for fast (blue) and slow (red) vs Markov prediction λ₂^k (black dashed)
-- Panel D: Hexbin of phase at f* vs stopping time, with binned conditional means (cyan)
+- Panel B: Spectral ratio (slow/fast) across normalized frequency, with demon frequency $f^*$ marked
+- Panel C: Drift autocorrelation for fast (blue) and slow (red) vs Markov prediction $\lambda_2^k$ (black dashed)
+- Panel D: Hexbin of phase at $f^*$ vs stopping time, with binned conditional means (cyan)
 
 **Hypothesis tested:** Does oscillatory structure in parity sequences — visible in the Fourier domain — explain the fast/slow mode separation? Is there a "demon frequency" whose phase determines stopping time?
 
 **Findings:**
 
-- **Part A — Power spectra:** Fast and slow spectra are nearly identical in shape, both rising toward the Nyquist frequency (0.5). The maximum divergence occurs at f* = 0.491 (near Nyquist), with spectral ratio 1.45. This is consistent with the known period-2 forced-even oscillation (odd step always followed by even), not a hidden frequency. No mid-range frequency band shows clear fast/slow separation.
+- **Part A — Power spectra:** Fast and slow spectra are nearly identical in shape, both rising toward the Nyquist frequency (0.5). The maximum divergence occurs at $f^* = 0.491$ (near Nyquist), with spectral ratio 1.45. This is consistent with the known period-2 forced-even oscillation (odd step always followed by even), not a hidden frequency. No mid-range frequency band shows clear fast/slow separation.
 
-- **Part B — Autocorrelation:** Empirical ACF decays *faster* than the Markov λ₂^k prediction, dropping below zero by lag 2–3 (strong period-2 anti-correlation from the forced-even rule). By lag 5, fast ACF = −0.024 and slow ACF = −0.047 vs Markov = 0.055. The Markov model *overestimates* persistence — it predicts slow geometric decay, but the real ACF oscillates and is essentially zero beyond lag ~5. No excess autocorrelation structure (no slow decay or oscillation) that the Markov model misses.
+- **Part B — Autocorrelation:** Empirical ACF decays *faster* than the Markov $\lambda_2^k$ prediction, dropping below zero by lag 2–3 (strong period-2 anti-correlation from the forced-even rule). By lag 5, fast ACF = −0.024 and slow ACF = −0.047 vs Markov = 0.055. The Markov model *overestimates* persistence — it predicts slow geometric decay, but the real ACF oscillates and is essentially zero beyond lag ~5. No excess autocorrelation structure (no slow decay or oscillation) that the Markov model misses.
 
-- **Part C — Phase vs stopping time:** Point-biserial correlation between phase at f* and fast/slow label is r = −0.001 (p = 0.56) — effectively zero. However, the circular-linear correlation is 0.241, and binned means show a 46-step range across phase bins (85.5 to 131.5). This structure reflects the trivial fact that phase at near-Nyquist frequency correlates with sequence *length* (which determines FFT resolution), not an independent oscillatory mechanism. Short sequences (fast) and long sequences (slow) have different phase distributions at f* simply because they have different lengths.
+- **Part C — Phase vs stopping time:** Point-biserial correlation between phase at $f^*$ and fast/slow label is r = −0.001 (p = 0.56) — effectively zero. However, the circular-linear correlation is 0.241, and binned means show a 46-step range across phase bins (85.5 to 131.5). This structure reflects the trivial fact that phase at near-Nyquist frequency correlates with sequence *length* (which determines FFT resolution), not an independent oscillatory mechanism. Short sequences (fast) and long sequences (slow) have different phase distributions at f* simply because they have different lengths.
 
 **Comment:** The spectral analysis finds no hidden oscillatory "demon" driving the fast/slow split. The dominant spectral feature is the known period-2 forced-even oscillation (f ≈ 0.5), which is already captured by the Markov model's λ₂ ≈ 0.56. The drift ACF actually decays *faster* than Markov predicts — there is less persistence than the model assumes, not more. The phase-stopping time correlation is a length artifact, not evidence of a frequency-selective mechanism. The bimodality origin remains unexplained by spectral structure.
 
@@ -1373,7 +1374,7 @@ This is a genuine structural property of the 3n+1 dynamics.
 
 - **Part C — Orbit shape clustering:** Relative peak position (where in the orbit the peak occurs) has η² = 0.022 — much weaker. Fast orbits peak early (mean relative position 0.10) vs slow orbits (0.18). Upcrossings differ substantially: fast = 3.67, slow = 9.46. The 2D scatter shows a continuous gradient, not discrete clusters.
 
-**Comment:** Excursion ratio is the best single predictor of fast/slow (η² = 0.107, d = 1.38), beating all previous features. But log(peak) is unimodal and the orbit-shape space shows a continuous gradient, not a bifurcation. The "overshooter vs smooth descender" split is a matter of degree, not kind — consistent with bimodality arising from the natural shape of the first-passage-time distribution rather than from a hidden binary variable.
+**Comment:** Excursion ratio is the best single predictor of fast/slow (η² = 0.107, d = 1.38), beating all previous features. But log(peak) is unimodal and the orbit-shape space shows a continuous gradient, not a bifurcation. The "overshooter vs smooth descender" split is a matter of degree, not kind. The bimodality does not come from a hidden binary variable or from orbit-shape bifurcation (Exp 43 later confirmed it does not come from the walk dynamics at all).
 
 ---
 
@@ -1401,10 +1402,127 @@ This is a genuine structural property of the 3n+1 dynamics.
 
 ---
 
+## Experiment 43 — Synthetic walk feature ablation
+
+**Figure:** ![43_synthetic_walks.png](figures/43_synthetic_walks.png)
+
+**What it shows:**
+- Panels 0–6: FPT histogram + uni/bi-lognormal fits for each walk variant
+- Panel 7: Summary table of ΔBIC per variant
+
+**Hypothesis tested:** Which feature of the Markov random-walk model (Exp 32) is necessary and sufficient for bimodality? Seven variants toggle Collatz-specific features on/off: asymmetric step sizes, spread of starting heights, Markov memory, 2-step up penalty, step-vs-move counting.
+
+**Findings:**
+
+- **All seven variants are unimodal.** ΔBIC ranges from +5.8 (baseline) to +14.3 (constant height), all positive — the uni-lognormal is always preferred. No walk variant produces bimodality.
+
+- **Variant 0 — Baseline (Exp 32 Markov):** ΔBIC = +5.8. The Markov model fits the empirical distribution well (KL = 0.053 nats, Exp 32) but is itself unimodal. The good KL fit reflects matching the bulk shape, not the bimodal fine structure.
+
+- **Variant 1 — Symmetric steps (±d):** ΔBIC = +10.4. Replacing the asymmetric log(3)/log(2) steps with symmetric ±0.452 steps (drift- and variance-matched) makes no difference. Asymmetric step sizes are not the source.
+
+- **Variant 2 — Constant height:** ΔBIC = +14.3. Fixing all starting heights to log(N/2) instead of spreading them across log(1)…log(N) eliminates starting-height variation. Still unimodal — the spread of starting heights is not the source.
+
+- **Variant 3 — IID (no memory):** ΔBIC = +6.3. Removing the forbidden 1→1 transition (i.i.d. coin flips with matched drift) produces much higher variance (std = 121.5 vs 70.1) but no bimodality. The Markov memory structure is not the source.
+
+- **Variant 4 — Equal step counts:** ΔBIC = +13.0. The reduced chain where both moves cost 1 step (removing the 2-step penalty for odd→even) is unimodal. The step-count asymmetry is not the source.
+
+- **Variant 5 — Count moves:** ΔBIC = +7.7. Counting even-state decisions instead of total steps (same walk, different clock) gives identical FPT distribution to V4 (mean = 112.5 for both). The step-vs-move distinction is not the source.
+
+- **Variant 6 — Pure SRW (null):** ΔBIC = +14.1. The maximally generic walk (fixed height + symmetric + 1-step) is unimodal, as expected for a null control.
+
+**Comment:** No feature of the Markov random walk — individually or in combination — produces bimodality. The Markov model captures the bulk of the stopping-time distribution (KL = 0.053) but its FPT distribution is fundamentally unimodal. The bimodality in the empirical Collatz distribution must arise from discrete arithmetic structure that the continuous random-walk approximation discards: specific residue-class effects, number-theoretic correlations, or the discrete lattice of actual integers. The "bimodality = natural FPT shape" interpretation from Exp 42 needs revision — bimodality is NOT the natural shape of the FPT distribution for this walk. It is a genuinely Collatz-specific phenomenon.
+
+## Experiment 44 — Coupled HMM simulation
+
+**Figure:** ![44_coupled_hmm.png](figures/44_coupled_hmm.png)
+
+**What it shows:**
+- Row 0–1: FPT histograms for k=1..5 with uni/bi-lognormal fits + ΔBIC; ΔBIC vs k plot
+- Row 2: Overall pair correlation vs k; correlation vs merge distance (Exp 26 analog); overlay for all k
+- Row 3: Burst anti-covariance (early-window odd-count Cov vs merge distance); summary table
+
+**Hypothesis tested:** Can enriching the Markov model with k-gram parity memory (2^k hidden states, k=1..5) recover bimodality or pair anti-correlation? Uses empirical de Bruijn transition probabilities and a coupled-pair simulator with explicit merge-time tracking.
+
+**Method — merge-time coupling:** For each pair (n, n+1), both walks run with independent coin flips until their hidden states first coincide (merge). After merge, they share a single random stream, so they co-evolve identically in state space (the HMM analog of real Collatz trajectory merging). Correlation is measured as a function of merge distance, directly analogous to Exp 26's three-regime plot.
+
+**Method — burst anti-covariance:** For each pair, records cumulative odd-bit count in the first J steps (J=10,20,50,100) of both walks. Covariance Cov(odds_a, odds_b) is computed within merge-distance bins. Tests whether anti-correlation is seeded in the early parity structure before walks merge.
+
+**Findings:**
+
+- **Part A — Bimodality:** All k-gram models (k=1..5) are **unimodal** (ΔBIC = +12 to +14, consistently positive at all memory depths). Adding parity memory to the random walk does not recover the bimodal FPT distribution seen in real Collatz orbits. The k-gram hidden state structure alone is not the source of bimodality.
+
+- **Part B — Merge-time correlation structure:** Pairs (n, n+1) show extremely high **positive** correlation — r = 0.71–0.98 depending on k, decreasing with k as merge times lengthen. The pattern is:
+  - r_early = 1.000 at all k (pairs merging at step ≤1 are nearly identical — trivial)
+  - r_late declines with merge distance but **stays positive** throughout; at k=5 late-merging pairs have r ≈ +0.38
+  - No anti-correlation is observed at any k or merge-distance bin
+  - The k-gram model produces faster coalescence than real Collatz trajectories: even at k=5, median merge time is only 15 steps
+
+- **Part C — Burst anti-covariance:** Covariance of early odd-step counts between paired walks is **positive throughout** and decreasing with merge distance, but never anti-correlated. At k=1, Cov stays high across all merge-distance bins (slow decorrelation). At k=4,5 the covariance reaches near zero for late-merging pairs but never goes negative.
+
+**Comment:** Both open questions from Exp 43 are answered negatively. (1) k-gram parity memory does not produce bimodality at any k from 1 to 5. (2) The anti-correlation from Exp 26 is not reproduced in the coupled HMM — this rules out the hypothesis that it is simply a consequence of merge-time mechanics with local memory. The HMM drives pairs toward coalescence too quickly and too uniformly. The anti-correlation must come from something the k-gram model discards: either the full trajectory geometry (global orbit structure) or arithmetic structure that determines which funnel a number enters.
+
+---
+
+## Experiment 45 — Quasi-stationary basins on the accelerated odd map
+
+**Figure:** ![45_quasi_stationary_basins.png](figures/45_quasi_stationary_basins.png)
+
+**What it shows:**
+- Row 0: Overall τ (odd-step absorption time) distributions for k=2,3,4; spectral gap vs k
+- Row 1: Basin-conditioned τ distributions (Basin+ green, Basin− red) per k; basin balance π+
+- Row 2: Eigenvalue spectra per k; λ₁ vs k
+- Row 3: P(diff basin) for neighbors; Corr(τ_n, τ_{n+1}); summary table
+
+**Method:** For each residue depth k (k=2,3,4), the Syracuse (accelerated odd map) is used: T(m) = (3m+1) / 2^{v₂(3m+1)} for odd m. Each integer n is reduced to its initial odd part m₀ = n / 2^{v₂(n)}. States are the middle k-1 bits of m (residue mod 2^k shifted right by 1), giving 2^{k-1} states. The sub-stochastic transition matrix Q is built empirically from 100,000 trajectories. The second eigenvector of Q partitions states into two basins (non-negative → Basin+, negative → Basin−). Integers are assigned to basins via their initial residue state.
+
+**Findings:**
+
+- **k=2:** No spectral gap (λ₁ = λ₂ = 0.943, gap = 0.000) — the 2-state matrix is symmetric; no basin structure. ΔBIC = −5.8 (borderline unimodal). Basin sizes exactly 50/50.
+
+- **k=3:** Large spectral gap (0.361). Asymmetric basin split: 75% in Basin+, 25% in Basin−. Overall τ distribution is **bimodal** (ΔBIC = −11.3). Basin− has longer mean absorption time (38.4 vs 32.5 odd steps) — the minority basin concentrates slow trajectories. Within-basin distributions are near-unimodal.
+
+- **k=4:** Larger spectral gap (0.406). Basin split: 37% in Basin+, 63% in Basin−. Strongly bimodal overall (ΔBIC = −21.3). Crucially, **Basin+ is itself bimodal** (ΔBIC+ = −11.5), suggesting the 2-basin partition is too coarse and sub-structure remains.
+
+- **Neighbor coupling:** P(diff basin) = 0.31–0.50 (near-random); τ correlation between n and n+1 is **positive** (r ≈ +0.34) at all k. Consecutive integers tend to have similar absorption times on the Syracuse map — the opposite of the anti-correlation in real Collatz pairs.
+
+**Comment:** The Syracuse residue-state model does reproduce bimodality of stopping times (for k≥3), consistent with the bimodality being encoded in residue-class structure rather than random-walk dynamics. However, it does not reproduce the anti-correlation between consecutive integers. The Basin+ sub-structure at k=4 (ΔBIC+ = −11.5) suggests the 2-way spectral partition is inadequate — motivating Exp 46.
+
+---
+
+## Experiment 46 — Multi-basin spectral partition
+
+**Figure:** ![46_multi_basin_spectral.png](figures/46_multi_basin_spectral.png)
+
+**What it shows:**
+- Row 0: Eigenvalue magnitude spectra for k=2,3,4 with spectral-gap markers
+- Row 1: Maximum within-basin ΔBIC vs number of basins m (k=3, k=4); fraction of basins that are unimodal vs m
+- Row 2: P(n, n+1 in different basins) vs m; overall r(τ_n, τ_{n+1}) vs m; r_same vs r_diff vs m
+- Row 3: Basin τ distributions for best partition; neighbor basin transition matrix; full summary table
+
+**Hypothesis tested:** If the 2-basin spectral partition (Exp 45) is too coarse — missing sub-structure that causes anti-correlation — then using more eigenvectors and more basins should: (a) eliminate within-basin bimodality, and (b) cause n and n+1 to land in different basins, producing negative τ correlation.
+
+**Method:** For k=3,4, sweep basin count m from 2 to n_states (4 or 8). At each m, embed the n_states residue states in the top-m eigenvectors of Q, then cluster with k-means (n_init=50, random_state=46). Measure within-basin ΔBIC (unimodality test), P(n, n+1 in different basins), and Pearson r conditioned on same-basin vs different-basin pairs.
+
+**Findings:**
+
+- **Eigenvalue spectra:** Both k=3 and k=4 have a single dominant spectral gap between λ₁ and the rest (gap ≈ 0.36 for k=3, ≈ 0.41 for k=4). No second clean gap — remaining eigenvalues cluster before dropping. Natural basin count is 2, not more.
+
+- **Within-basin bimodality (k=3):** Already fully resolved at m=2 (max ΔBIC = −3.1, all unimodal). Finer partitioning is unnecessary for k=3.
+
+- **Within-basin bimodality (k=4):** One basin remains bimodal at every m from 2 to 8, even when all 8 states are in separate clusters. The residual bimodality in the k=4 system is not an artifact of coarse partitioning — it is irreducible within the residue-state framework.
+
+- **Anti-correlation never appears:** Across every (k, m) combination tested, r_diff (τ correlation for pairs in *different* basins) is **positive** (+0.25 to +0.35), similar to r_same. No partition of Syracuse residue states — at any granularity — produces negative τ correlation between consecutive integers.
+
+- **P(diff basin):** Increases monotonically with m (from 0.17 at m=2 to 0.87 at m=8 for k=4), but this is expected as more basins make random assignment more likely. Even with high P(diff), r_diff stays positive.
+
+**Comment:** The hypothesis is falsified. The missing anti-correlation is not a consequence of too-coarse basin partitioning. No spectral partition of the Syracuse residue-state space — 2 basins, 4 basins, or 8 (one per state) — produces the negative neighbor τ correlation observed in real Collatz pairs (Exp 26, r ≈ −0.89). Combined with Exp 44's result that k-gram HMM memory also fails, the anti-correlation must arise from structure outside the local parity residue representation entirely — most likely the global trajectory geometry or the arithmetic of funnel entry (whether n hits the 27-chain, which entry value it reaches at K=64).
+
+---
+
 ### Interpretation
 
-The five phases build a cumulative argument, but the conclusion shifted as the
-evidence accumulated.
+The five phases build a cumulative argument, and the conclusion shifted
+significantly as the evidence accumulated — most recently with Experiment 43.
 
 **Phase 1 established the phenomenon.** The stopping-time distribution is genuinely
 asymmetric and stably bimodal at large N. But the two components overlap massively,
@@ -1433,13 +1551,50 @@ de Bruijn eigenspectrum is essentially rank-4 and does not encode the ~115-step 
 (Exp 31). The first-order Markov random-walk model explains the mean stopping time within
 1.3% and the full distribution to KL = 0.053 nats (Exp 32). The second-order correction
 (Δp = 0.009) and initial-condition effects (η² = 3%) are real but negligible (Exp 33).
-The bimodality is the natural shape of the first-passage-time distribution, not a
-higher-order stochastic effect.
+
+**Phase 5 probed the discrete structure and reached a critical revision.** Experiments
+36–42 showed that the discrete bottleneck structure (the 27-chain, threshold sensitivity)
+contributes to the tail but does not cause bimodality. Commitment-point analysis (Exp 42)
+showed no critical window — information accumulates uniformly. Experiment 43 delivered
+the key surprise: **the Markov random walk itself is unimodal.** All seven synthetic walk
+variants produce unimodal FPT distributions (ΔBIC = +5.8 to +14.3). The bimodality is
+NOT the natural shape of this walk's FPT distribution — it arises from discrete arithmetic
+structure.
+
+**Experiments 44–46 systematically tested two candidate mechanisms for the two remaining
+open questions: what produces bimodality, and what produces anti-correlation.**
+
+Experiment 44 tested k-gram parity memory (the hypothesis that hidden state structure in
+the Markov model could recover both phenomena). It failed on both counts: k-gram HMMs
+(k=1..5) are universally unimodal, and the coupled-pair correlation is strongly positive
+(r=0.71–0.98), never anti-correlated. The HMM coalesces pairs too quickly and too
+uniformly — the anti-correlation is not a product of local parity-memory dynamics.
+
+Experiment 45 tested quasi-stationary basin structure of the Syracuse (accelerated odd)
+map. The residue-state spectral decomposition of Q *does* produce bimodal absorption-time
+distributions for k≥3 — the first positive result linking residue-class structure to
+bimodality. But neighbor τ correlations remain positive (r ≈ +0.34). The 2-basin partition
+at k=4 has sub-structure (Basin+ is itself bimodal, ΔBIC = −11.5), suggesting the
+anti-correlation might emerge from a finer partition.
+
+Experiment 46 falsified this hope. Sweeping basin count from 2 to n_states at each k,
+using the full eigenvector embedding, shows that within-basin bimodality is mostly resolved
+at low m, but r_diff (τ correlation for different-basin pairs) **stays positive at every
+m and every k** (+0.25 to +0.35). No spectral partition of Syracuse residue states —
+coarse or fine — produces negative neighbor τ correlation. The anti-correlation is not
+encoded anywhere in the local odd-map residue structure.
 
 **What IS real, in order of strength:**
 
-1. **The bimodal basis is valid** (Exp 22) but not unique — it's the best available
-   parametric decomposition, not proof that two populations exist.
+1. **Bimodality is real, statistically significant, and NOT a random-walk property**
+   (Exp 22, 35, 43). Bootstrap LR gives p < 0.002, 7/8 height bands individually
+   prefer bimodal fits, and the bimodality survives counterfactual removal of the
+   27-chain. The Markov random walk is itself unimodal (Exp 43), and k-gram HMMs
+   (k=1..5) are equally unimodal (Exp 44). However, the Syracuse residue-state model
+   *does* produce bimodal absorption-time distributions for k≥3 (Exp 45, ΔBIC = −11
+   to −21), suggesting bimodality is encoded in the residue-class structure of the
+   odd map. This is the strongest mechanistic clue yet: bimodality lives in the
+   residue arithmetic of the accelerated map, not in the random-walk dynamics.
 
 2. **Coherence growth is Collatz-specific** (Exp 23). Synthetic i.i.d. distributions
    produce flat coherence at any N. The growth reflects the Collatz stopping-time
@@ -1455,55 +1610,53 @@ higher-order stochastic effect.
    (r ≈ −0.89). No i.i.d. synthetic can produce this. No distribution-shape
    artifact can produce this. It is a genuine structural property of the 3n+1 map.
 
-**Why entanglement > superposition:**
+**The gap between the Markov model and reality:**
 
-- "Superposition" describes individual integers' ambiguous phase assignments. But
-  Experiment 23 showed that any asymmetric distribution produces ambiguous assignments
-  under a bimodal decomposition. The ambiguity is partly an artifact of the basis.
-- "Entanglement" describes *relationships between integers* — how the Collatz map
-  correlates and anti-correlates neighbors depending on their trajectory merge
-  distance. This cannot be produced by any i.i.d. model, regardless of shape.
-  It is a property of the spatial arrangement of integers along the number line
-  under the 3n+1 dynamics.
-
-The anti-correlation is particularly striking: when consecutive integers' trajectories
-take many steps to merge, they tend to land on *opposite* sides of the bimodal
-distribution. The Collatz map doesn't just mix neighbors — it actively *separates*
-those whose early dynamics diverge.
+The Markov walk captures the bulk shape (KL = 0.053) but misses two things that
+it fundamentally cannot produce: the bimodal fine structure (Exp 43) and the
+entanglement between neighbors (Exp 20, 26). Both phenomena require discrete
+arithmetic structure — specific residue-class effects, number-theoretic correlations
+along the integer lattice — that a memoryless random walk on continuous log-space
+cannot encode. The bimodality and the entanglement may share a common origin in
+how the Collatz map's discrete arithmetic organizes integers into fast and slow
+populations based on their residue classes.
 
 ### Remaining open questions
 
-1. **What causes the anti-correlation in late-merging pairs?** Experiment 26 found
-   r ≈ −0.89 for late-merging consecutive pairs. Experiment 29 showed that late-merging
-   pairs have effectively random parity sequences from step 1. But the anti-correlation
-   requires more than independence — it requires that when n is fast, n+1 is slow.
-   Since n and n+1 always have opposite parity, their first Collatz steps differ
-   systematically (one starts with 3n+1, the other with n/2). Does this initial
-   asymmetry, propagated through the near-Markov dynamics, produce the anti-correlation?
+1. **[Partially resolved] What discrete arithmetic structure produces bimodality?**
+   Experiment 43 ruled out all stochastic walk variants. Experiment 44 ruled out
+   k-gram parity memory. Experiment 45 provides the first positive lead: the
+   Syracuse residue-state model (k≥3) produces bimodal absorption-time distributions.
+   The bimodality appears to live in the residue arithmetic of the accelerated odd map.
+   The remaining question is *which specific residue structure* — and whether it maps
+   back to a cleanly identifiable number-theoretic property (mod 8? mod 16?).
 
-2. **Does entanglement extend beyond consecutive pairs?** Experiment 12 showed
+2. **[Narrowed but open] What causes the anti-correlation in late-merging pairs?**
+   Experiments 44, 45, and 46 together rule out three candidate mechanisms: (a) k-gram
+   parity memory (Exp 44), (b) quasi-stationary basin assignment from the odd-map
+   spectrum (Exp 45), (c) any finer spectral partition of Syracuse residue states
+   (Exp 46). All produce *positive* neighbor τ correlation. The anti-correlation must
+   arise from global trajectory structure — most likely from whether n and n+1 enter
+   different arms of the K=64 funnel (e.g., one through the 27-chain, one not), which
+   pushes them to opposite sides of the stopping-time distribution. This is not
+   captured by any local residue-state model.
+
+3. **Does entanglement extend beyond consecutive pairs?** Experiment 12 showed
    MI decaying with lag but remaining nonzero at lag 50. Does the three-regime
    structure (correlation → decorrelation → anti-correlation) persist for pairs
    (n, n+k) at larger k?
 
-3. **Why does the Collatz distribution change shape with N?** Experiment 23 shows
+4. **Why does the Collatz distribution change shape with N?** Experiment 23 shows
    coherence growth requires an evolving distribution. Is this because larger integers
    access different residue classes, shifting the effective initial-condition
    distribution (Exp 33: initial k-gram determines η² = 3–4% of variance)?
 
-4. **[Partially resolved] What explains the remaining KL = 0.05 nats?** The Markov model's
-   error is distributed across all scales: discrete stopping at progressively higher
-   thresholds K monotonically reduces KL (0.053 → 0.036 at K=32 → 0.001 at K=4096,
-   Experiments 35 and 37). This means the error is not localized at any particular
-   bottleneck but reflects the continuous mismatch between the Markov model's
-   constant-parameter random walk and the actual scale-dependent Collatz dynamics.
-   The band-conditional mixture (KL = 0.005) captures most of this by allowing
-   per-band shape variation. The specific bottleneck at n=27 (18.7% of integers)
-   is dramatic but NOT the cause of bimodality — removing it entirely leaves
-   bimodality intact (Experiment 38).
+5. **[Partially resolved] What explains the remaining KL = 0.05 nats?** The Markov
+   model's error is distributed across all scales (Exp 35, 37). The band-conditional
+   mixture (KL = 0.005) captures most of it. We now know this error includes the
+   bimodal fine structure itself (Exp 43), which no continuous walk can produce. The
+   residue-class bimodality from Exp 45 is a candidate mechanism for this gap.
 
-5. **Is the entanglement structure generic to convergent maps?** Experiment 25
-   couldn't answer this because maps with a > 3 diverge. The first-order Markov
-   model (Exp 32) suggests the stopping-time distribution is determined by just
-   two parameters (p00, p01). Do other convergent maps have similar near-Markov
-   parity dynamics?
+6. **Is the entanglement structure generic to convergent maps?** Experiment 25
+   couldn't answer this because maps with a > 3 diverge. Do other convergent maps
+   have similar near-Markov parity dynamics with arithmetic-origin bimodality?

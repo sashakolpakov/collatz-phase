@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-Phase 5 — Funnel Anatomy and Bimodality Origin
+Phase 5 — Funnel Anatomy, Bimodality Origin, and Structure
 
-Experiments 36–42:
+Experiments 36–43:
   36  Funnel anatomy — orbit chains, excursion ratios, bottleneck census
   37  Threshold sensitivity — how K choice affects entry-value structure
   38  Bottleneck contribution to bimodality — counterfactual distributions
@@ -10,6 +10,10 @@ Experiments 36–42:
   40  Local drift rate vs orbit height
   41  Orbit topology bifurcation (peak/excursion)
   42  Commitment point analysis
+  43  Synthetic walk feature ablation
+  44  Coupled HMM simulation (k-gram parity memory)
+  45  Quasi-stationary basins on the accelerated odd map
+  46  Multi-basin spectral partition (sweep basin count, test anti-correlation)
 """
 
 import os, sys, warnings, time
@@ -19,8 +23,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from numba import njit, prange
 from scipy.optimize import curve_fit
-from scipy.stats import pointbiserialr
+from scipy.stats import pointbiserialr, pearsonr
 from scipy.ndimage import gaussian_filter1d
+from scipy.linalg import eig
 
 from collatz_core import (
     CollatzHistogram, DistributionMixture, CollatzClassifier,
@@ -1927,6 +1932,1520 @@ def exp42_commitment(small, crossover=198):
 
 
 # ═════════════════════════════════════════════════════════════════════════
+# Experiment 43 — Synthetic Walk Feature Ablation
+# ═════════════════════════════════════════════════════════════════════════
+
+# ── Numba walk kernels for Exp 43 ──────────────────────────────────────
+
+@njit(parallel=True)
+def _walk43_baseline(heights, parities, p01, log2, log3, max_steps):
+    n = len(heights)
+    fpt = np.zeros(n, dtype=np.int32)
+    for i in prange(n):
+        h = heights[i]
+        state = parities[i]
+        steps = 0
+        while h > 0 and steps < max_steps:
+            if state == 1:
+                h += log3
+                state = 0
+            else:
+                h -= log2
+                state = 1 if np.random.random() < p01 else 0
+            steps += 1
+        fpt[i] = steps
+    return fpt
+
+@njit(parallel=True)
+def _walk43_symmetric(heights, q_up, d_sym, max_steps):
+    n = len(heights)
+    fpt = np.zeros(n, dtype=np.int32)
+    for i in prange(n):
+        h = heights[i]
+        steps = 0
+        while h > 0 and steps < max_steps:
+            if np.random.random() < q_up:
+                h += d_sym
+            else:
+                h -= d_sym
+            steps += 1
+        fpt[i] = steps
+    return fpt
+
+@njit(parallel=True)
+def _walk43_constant_height(n_walks, h0, p01, log2, log3, max_steps):
+    fpt = np.zeros(n_walks, dtype=np.int32)
+    for i in prange(n_walks):
+        h = h0
+        state = 1 if np.random.random() < 0.5 else 0
+        steps = 0
+        while h > 0 and steps < max_steps:
+            if state == 1:
+                h += log3
+                state = 0
+            else:
+                h -= log2
+                state = 1 if np.random.random() < p01 else 0
+            steps += 1
+        fpt[i] = steps
+    return fpt
+
+@njit(parallel=True)
+def _walk43_iid(heights, p_odd, log2, log3, max_steps):
+    n = len(heights)
+    fpt = np.zeros(n, dtype=np.int32)
+    for i in prange(n):
+        h = heights[i]
+        steps = 0
+        while h > 0 and steps < max_steps:
+            if np.random.random() < p_odd:
+                h += log3
+            else:
+                h -= log2
+            steps += 1
+        fpt[i] = steps
+    return fpt
+
+@njit(parallel=True)
+def _walk43_equal_steps(heights, p01, log2, log32, max_steps):
+    n = len(heights)
+    fpt = np.zeros(n, dtype=np.int32)
+    for i in prange(n):
+        h = heights[i]
+        moves = 0
+        while h > 0 and moves < max_steps:
+            if np.random.random() < p01:
+                h += log32
+            else:
+                h -= log2
+            moves += 1
+        fpt[i] = moves
+    return fpt
+
+@njit(parallel=True)
+def _walk43_count_moves(heights, parities, p01, log2, log3, max_steps):
+    n = len(heights)
+    fpt = np.zeros(n, dtype=np.int32)
+    for i in prange(n):
+        h = heights[i]
+        state = parities[i]
+        moves = 0
+        steps = 0
+        while h > 0 and steps < max_steps:
+            if state == 1:
+                h += log3
+                state = 0
+            else:
+                h -= log2
+                state = 1 if np.random.random() < p01 else 0
+                moves += 1
+            steps += 1
+        fpt[i] = moves
+    return fpt
+
+@njit(parallel=True)
+def _walk43_pure_srw(n_walks, h0, q_up, d_sym, max_steps):
+    fpt = np.zeros(n_walks, dtype=np.int32)
+    for i in prange(n_walks):
+        h = h0
+        steps = 0
+        while h > 0 and steps < max_steps:
+            if np.random.random() < q_up:
+                h += d_sym
+            else:
+                h -= d_sym
+            steps += 1
+        fpt[i] = steps
+    return fpt
+
+
+def _bic43(y_obs, y_pred, k):
+    rss = np.sum((y_obs - y_pred) ** 2)
+    n = len(y_obs)
+    if rss <= 0:
+        return np.inf
+    return n * np.log(rss / n) + k * np.log(n)
+
+
+def _fit_and_bic43(bin_centers, hist_density):
+    """Fit uni- and bi-lognormal with multiple restarts."""
+    x, y = bin_centers, hist_density
+    med = np.average(x, weights=np.maximum(y, 1e-12))
+    log_med = np.log(max(med, 1))
+    peak = np.max(y)
+
+    best_uni, popt_uni = np.inf, None
+    for p0 in [
+        [peak * med * 0.5, log_med, 0.5],
+        [1.5, 5.0, 0.5],
+        [peak * med * 0.3, log_med, 0.3],
+        [peak * med * 0.7, log_med, 0.8],
+    ]:
+        try:
+            p, _ = curve_fit(lognormal, x, y, p0=p0, maxfev=10000,
+                             bounds=([0, 0, 0.01], [np.inf, 20, 5]))
+            b = _bic43(y, lognormal(x, *p), 3)
+            if b < best_uni:
+                best_uni, popt_uni = b, p
+        except Exception:
+            pass
+    bic_uni = best_uni
+
+    best_bi, popt_bi = np.inf, None
+    for p0 in [
+        [1.5, 4.7, 0.3, 1.0, 5.5, 0.4],
+        [peak * med * 0.3, log_med - 0.3, 0.3,
+         peak * med * 0.2, log_med + 0.3, 0.4],
+        [peak * med * 0.4, log_med - 0.2, 0.2,
+         peak * med * 0.15, log_med + 0.4, 0.5],
+        [0.015, log_med - 0.25, 0.25,
+         0.010, log_med + 0.25, 0.35],
+        [peak * med * 0.5, log_med - 0.15, 0.15,
+         peak * med * 0.1, log_med + 0.5, 0.6],
+    ]:
+        try:
+            p, _ = curve_fit(double_lognormal, x, y, p0=p0, maxfev=10000,
+                             bounds=([0, 0, 0.01, 0, 0, 0.01],
+                                     [np.inf, 20, 5, np.inf, 20, 5]))
+            if p[1] > p[4]:
+                p = p[[3, 4, 5, 0, 1, 2]]
+            b = _bic43(y, double_lognormal(x, *p), 6)
+            if b < best_bi:
+                best_bi, popt_bi = b, p
+        except Exception:
+            pass
+    bic_bi = best_bi
+
+    delta = bic_bi - bic_uni
+    return bic_uni, bic_bi, delta, popt_uni, popt_bi
+
+
+def exp43_synthetic_walks(n_walks=1_000_000, n_universe=10_000_000):
+    """
+    Experiment 43 — Synthetic Walk Feature Ablation
+
+    Seven variants of the Exp 32 Markov random-walk model, each toggling one
+    Collatz-specific feature on/off.  For each: histogram → fit uni/bi-lognormal
+    → ΔBIC → bimodal?
+    """
+    print("\n" + "=" * 60)
+    print("[Exp 43] Synthetic Walk Feature Ablation")
+    print("=" * 60)
+
+    # Exp 32 parameters
+    p00 = 0.4938;  p01 = 0.5062
+    log2 = np.log(2);  log3 = np.log(3);  log32 = np.log(1.5)
+    max_steps = 5000
+
+    drift_move = p00 * (-log2) + p01 * log32
+    var_move = p00 * log2**2 + p01 * log32**2 - drift_move**2
+    steps_per_move = p00 * 1 + p01 * 2
+    drift_step = drift_move / steps_per_move
+    var_step = var_move / steps_per_move - drift_move**2 * (steps_per_move - 1) / steps_per_move**2
+    d_sym = np.sqrt(abs(var_step) + drift_step**2)
+    q_up = 0.5 + drift_step / (2 * d_sym)
+    p_odd_iid = (drift_step + log2) / (log3 + log2)
+
+    print(f"  {n_walks:,} walks per variant, 7 variants")
+    print(f"  p00={p00:.4f}  p01={p01:.4f}  drift/step={drift_step:.6f}")
+    print(f"  Symmetric: d={d_sym:.4f}  q_up={q_up:.4f}")
+    print(f"  IID: p_odd={p_odd_iid:.4f}")
+
+    rng = np.random.default_rng(43)
+
+    def sample_starts():
+        ns = rng.integers(1, n_universe + 1, size=n_walks)
+        return np.log(ns.astype(float)), (ns & 1).astype(np.int32)
+
+    h0 = np.log(n_universe / 2.0)
+
+    # Build variant list: (name, fpt_array)
+    variant_defs = [
+        "Baseline (Exp 32 Markov)",
+        "Symmetric steps",
+        "Constant height",
+        "IID (no memory)",
+        "Equal step counts",
+        "Count moves",
+        "Pure SRW (null)",
+    ]
+
+    variant_fpts = []
+    for idx, name in enumerate(variant_defs):
+        print(f"\n  Variant {idx}: {name} ...")
+        if idx == 0:
+            heights, parities = sample_starts()
+            fpt = _walk43_baseline(heights, parities, p01, log2, log3, max_steps)
+        elif idx == 1:
+            heights, _ = sample_starts()
+            fpt = _walk43_symmetric(heights, q_up, d_sym, max_steps)
+        elif idx == 2:
+            fpt = _walk43_constant_height(n_walks, h0, p01, log2, log3, max_steps)
+        elif idx == 3:
+            heights, _ = sample_starts()
+            fpt = _walk43_iid(heights, p_odd_iid, log2, log3, max_steps)
+        elif idx == 4:
+            heights, _ = sample_starts()
+            fpt = _walk43_equal_steps(heights, p01, log2, log32, max_steps)
+        elif idx == 5:
+            heights, parities = sample_starts()
+            fpt = _walk43_count_moves(heights, parities, p01, log2, log3, max_steps)
+        elif idx == 6:
+            fpt = _walk43_pure_srw(n_walks, h0, q_up, d_sym, max_steps)
+
+        fpt_clean = fpt[fpt > 0].astype(float)
+        print(f"    N={len(fpt_clean):,}  mean={np.mean(fpt_clean):.1f}  "
+              f"median={np.median(fpt_clean):.0f}  std={np.std(fpt_clean):.1f}")
+        variant_fpts.append(fpt_clean)
+
+    # Fit and collect results
+    results = []
+    for idx, (name, fpt) in enumerate(zip(variant_defs, variant_fpts)):
+        lo, hi = np.percentile(fpt, [0.5, 99.5])
+        n_bins = min(200, max(50, int((hi - lo) / 3)))
+        bin_edges = np.linspace(lo, hi, n_bins + 1)
+        bin_centers = (bin_edges[:-1] + bin_edges[1:]) / 2
+        hist, _ = np.histogram(fpt, bins=bin_edges, density=True)
+
+        bic_uni, bic_bi, delta, popt_uni, popt_bi = _fit_and_bic43(bin_centers, hist)
+        bimodal = delta < -10
+        tag = "BIMODAL" if bimodal else "unimodal"
+        print(f"    V{idx} {name:<26s}  BIC_uni={bic_uni:.1f}  BIC_bi={bic_bi:.1f}  "
+              f"ΔBIC={delta:.1f}  → {tag}")
+        results.append(dict(idx=idx, name=name, fpt=fpt,
+                            bin_centers=bin_centers, bin_edges=bin_edges, hist=hist,
+                            bic_uni=bic_uni, bic_bi=bic_bi, delta=delta,
+                            bimodal=bimodal, popt_uni=popt_uni, popt_bi=popt_bi))
+
+    # ── Figure: 2×4 ────────────────────────────────────────────────────────
+    fig, axes = plt.subplots(2, 4, figsize=(20, 10))
+    axes_flat = axes.flatten()
+
+    for r in results:
+        ax = axes_flat[r["idx"]]
+        x = r["bin_centers"]
+        ax.bar(x, r["hist"], width=x[1] - x[0], alpha=0.5, color="steelblue",
+               label="Histogram")
+        x_fit = np.linspace(x[0], x[-1], 500)
+        if r["popt_uni"] is not None:
+            ax.plot(x_fit, lognormal(x_fit, *r["popt_uni"]),
+                    "g--", lw=1.5, label="Uni-LN")
+        if r["popt_bi"] is not None:
+            ax.plot(x_fit, double_lognormal(x_fit, *r["popt_bi"]),
+                    "r-", lw=1.5, label="Bi-LN")
+        tag = "BIMODAL" if r["bimodal"] else "unimodal"
+        ax.set_title(f"V{r['idx']}: {r['name']}", fontsize=9)
+        ax.text(0.97, 0.95, f"ΔBIC={r['delta']:.1f}\n{tag}",
+                transform=ax.transAxes, ha="right", va="top", fontsize=8,
+                bbox=dict(boxstyle="round,pad=0.3",
+                          fc="lightsalmon" if r["bimodal"] else "lightyellow",
+                          alpha=0.8))
+        ax.set_xlabel("FPT", fontsize=8)
+        ax.set_ylabel("Density", fontsize=8)
+        ax.tick_params(labelsize=7)
+        if r["idx"] == 0:
+            ax.legend(fontsize=7, loc="upper left")
+
+    # Panel 8: summary table
+    ax = axes_flat[7]
+    ax.axis("off")
+    lines = ["Variant  Feature toggled          ΔBIC    Result",
+             "───────  ──────────────────────  ──────  ────────"]
+    for r in results:
+        tag = "BIMODAL" if r["bimodal"] else "unimodal"
+        lines.append(f"  {r['idx']}      {r['name']:<24s} {r['delta']:>7.1f}  {tag}")
+    lines.append("")
+    lines.append(f"Threshold: ΔBIC < -10 = bimodal")
+    lines.append(f"N = {n_walks:,} walks per variant")
+    ax.text(0.05, 0.95, "\n".join(lines), transform=ax.transAxes,
+            va="top", ha="left", fontsize=9, family="monospace",
+            bbox=dict(boxstyle="round,pad=0.5", fc="lightyellow", alpha=0.9))
+    ax.set_title("Summary", fontsize=10)
+
+    plt.suptitle("Experiment 43 — Synthetic Walk Feature Ablation",
+                 fontsize=14, y=0.98)
+    plt.tight_layout(rect=[0, 0, 1, 0.95])
+    savefig("43_synthetic_walks.png")
+
+    # Console summary
+    print("\n" + "=" * 60)
+    print("  Summary: ΔBIC per variant")
+    print("=" * 60)
+    for r in results:
+        tag = "** BIMODAL **" if r["bimodal"] else "   unimodal  "
+        print(f"    V{r['idx']}  {r['name']:<26s}  ΔBIC = {r['delta']:>8.1f}  {tag}")
+    print("=" * 60)
+
+    return {r["name"]: {"delta_bic": r["delta"], "bimodal": r["bimodal"]} for r in results}
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# Experiment 44 — Coupled HMM Simulation
+# ═════════════════════════════════════════════════════════════════════════
+
+_E44_K_VALUES    = [1, 2, 3, 4, 5]
+_E44_MAX_STEPS   = 5000
+_E44_PARITY_LIM  = 200_000
+_E44_PARITY_MAXL = 600
+_E44_BURST_WINS  = np.array([10, 20, 50, 100], dtype=np.int32)
+_E44_LOG2 = np.log(2.0)
+_E44_LOG3 = np.log(3.0)
+
+
+def _bic44(y_obs, y_pred, k):
+    rss = np.sum((y_obs - y_pred) ** 2)
+    n = len(y_obs)
+    if rss <= 0:
+        return np.inf
+    return n * np.log(rss / n) + k * np.log(n)
+
+
+def _fit_and_bic44(bin_centers, hist_density):
+    x, y = bin_centers, hist_density
+    med = np.average(x, weights=np.maximum(y, 1e-12))
+    log_med = np.log(max(med, 1))
+    peak = np.max(y)
+
+    best_uni, popt_uni = np.inf, None
+    for p0 in [
+        [peak * med * 0.5, log_med, 0.5],
+        [1.5, 5.0, 0.5],
+        [peak * med * 0.3, log_med, 0.3],
+        [peak * med * 0.7, log_med, 0.8],
+    ]:
+        try:
+            p, _ = curve_fit(lognormal, x, y, p0=p0, maxfev=10000,
+                             bounds=([0, 0, 0.01], [np.inf, 20, 5]))
+            b = _bic44(y, lognormal(x, *p), 3)
+            if b < best_uni:
+                best_uni, popt_uni = b, p
+        except Exception:
+            pass
+
+    best_bi, popt_bi = np.inf, None
+    for p0 in [
+        [1.5, 4.7, 0.3, 1.0, 5.5, 0.4],
+        [peak * med * 0.3, log_med - 0.3, 0.3,
+         peak * med * 0.2, log_med + 0.3, 0.4],
+        [peak * med * 0.4, log_med - 0.2, 0.2,
+         peak * med * 0.15, log_med + 0.4, 0.5],
+        [0.015, log_med - 0.25, 0.25,
+         0.010, log_med + 0.25, 0.35],
+        [peak * med * 0.5, log_med - 0.15, 0.15,
+         peak * med * 0.1, log_med + 0.5, 0.6],
+    ]:
+        try:
+            p, _ = curve_fit(double_lognormal, x, y, p0=p0, maxfev=10000,
+                             bounds=([0, 0, 0.01, 0, 0, 0.01],
+                                     [np.inf, 20, 5, np.inf, 20, 5]))
+            if p[1] > p[4]:
+                p = p[[3, 4, 5, 0, 1, 2]]
+            b = _bic44(y, double_lognormal(x, *p), 6)
+            if b < best_bi:
+                best_bi, popt_bi = b, p
+        except Exception:
+            pass
+
+    delta = best_bi - best_uni
+    return best_uni, best_bi, delta, popt_uni, popt_bi
+
+
+@njit
+def _build_kgram_transition(parity, seq_lengths, k, limit):
+    n_states = 1 << k
+    trans = np.zeros((n_states, n_states), dtype=np.int64)
+    mask = n_states - 1
+    for i in range(limit):
+        L = seq_lengths[i]
+        if L < k + 1:
+            continue
+        state = 0
+        for j in range(k):
+            state = ((state << 1) | int(parity[i, j])) & mask
+        for j in range(k, L):
+            new_state = ((state << 1) | int(parity[i, j])) & mask
+            trans[state, new_state] += 1
+            state = new_state
+    return trans
+
+
+@njit(parallel=True)
+def _compute_initial_kgrams(ns, k):
+    n_walks = len(ns)
+    states = np.zeros(n_walks, dtype=np.int32)
+    mask = (1 << k) - 1
+    for i in prange(n_walks):
+        n = ns[i]
+        code = 0
+        for j in range(k):
+            if n <= 1:
+                break
+            bit = n & 1
+            code = ((code << 1) | bit) & mask
+            if bit:
+                n = 3 * n + 1
+            else:
+                n = n >> 1
+        states[i] = code
+    return states
+
+
+@njit(parallel=True)
+def _walk44_kgram(heights, init_states, p_odd_table, k, log2, log3, max_steps):
+    n = len(heights)
+    mask = (1 << k) - 1
+    fpt = np.zeros(n, dtype=np.int32)
+    for i in prange(n):
+        h = heights[i]
+        state = init_states[i]
+        steps = 0
+        while h > 0.0 and steps < max_steps:
+            if np.random.random() < p_odd_table[state]:
+                h += log3
+                next_bit = 1
+            else:
+                h -= log2
+                next_bit = 0
+            state = ((state << 1) | next_bit) & mask
+            steps += 1
+        fpt[i] = steps
+    return fpt
+
+
+@njit
+def _walk44_coupled(heights_a, heights_b, states_a, states_b,
+                    p_odd_table, k, log2, log3, max_steps, burst_windows):
+    n = len(heights_a)
+    n_bw = len(burst_windows)
+    mask = (1 << k) - 1
+    fpt_a = np.zeros(n, dtype=np.int32)
+    fpt_b = np.zeros(n, dtype=np.int32)
+    merge_step = np.full(n, -1, dtype=np.int32)
+    burst_a = np.zeros((n, n_bw), dtype=np.int16)
+    burst_b = np.zeros((n, n_bw), dtype=np.int16)
+
+    for i in range(n):
+        ha = heights_a[i]
+        hb = heights_b[i]
+        sa = states_a[i]
+        sb = states_b[i]
+        merged = False
+        steps = 0
+        done_a = ha <= 0.0
+        done_b = hb <= 0.0
+        odds_a = 0
+        odds_b = 0
+        bw_idx = 0
+
+        while steps < max_steps and not (done_a and done_b):
+            if not merged and sa == sb:
+                merged = True
+                merge_step[i] = steps
+
+            if merged:
+                coin = np.random.random()
+                bit = 1 if coin < p_odd_table[sa] else 0
+
+                if not done_a:
+                    if bit:
+                        ha += log3
+                        odds_a += 1
+                    else:
+                        ha -= log2
+                    sa = ((sa << 1) | bit) & mask
+                    if ha <= 0.0:
+                        done_a = True
+                        fpt_a[i] = steps + 1
+
+                if not done_b:
+                    if bit:
+                        hb += log3
+                        odds_b += 1
+                    else:
+                        hb -= log2
+                    sb = ((sb << 1) | bit) & mask
+                    if hb <= 0.0:
+                        done_b = True
+                        fpt_b[i] = steps + 1
+            else:
+                if not done_a:
+                    if np.random.random() < p_odd_table[sa]:
+                        ha += log3
+                        bit_a = 1
+                        odds_a += 1
+                    else:
+                        ha -= log2
+                        bit_a = 0
+                    sa = ((sa << 1) | bit_a) & mask
+                    if ha <= 0.0:
+                        done_a = True
+                        fpt_a[i] = steps + 1
+
+                if not done_b:
+                    if np.random.random() < p_odd_table[sb]:
+                        hb += log3
+                        bit_b = 1
+                        odds_b += 1
+                    else:
+                        hb -= log2
+                        bit_b = 0
+                    sb = ((sb << 1) | bit_b) & mask
+                    if hb <= 0.0:
+                        done_b = True
+                        fpt_b[i] = steps + 1
+
+            steps += 1
+
+            if bw_idx < n_bw and steps == burst_windows[bw_idx]:
+                burst_a[i, bw_idx] = odds_a
+                burst_b[i, bw_idx] = odds_b
+                bw_idx += 1
+
+        if not done_a:
+            fpt_a[i] = max_steps
+        if not done_b:
+            fpt_b[i] = max_steps
+
+        while bw_idx < n_bw:
+            burst_a[i, bw_idx] = odds_a
+            burst_b[i, bw_idx] = odds_b
+            bw_idx += 1
+
+    return fpt_a, fpt_b, merge_step, burst_a, burst_b
+
+
+def _build_p_odd_table(k, parity, seq_lengths, limit):
+    trans = _build_kgram_transition(parity, seq_lengths, k, limit)
+    n_states = 1 << k
+    p_odd = np.zeros(n_states, dtype=np.float64)
+    for s in range(n_states):
+        mask = (1 << k) - 1
+        s_next_0 = ((s << 1) | 0) & mask
+        s_next_1 = ((s << 1) | 1) & mask
+        count_0 = trans[s, s_next_0]
+        count_1 = trans[s, s_next_1]
+        total = count_0 + count_1
+        p_odd[s] = count_1 / total if total > 0 else 0.5
+    return p_odd
+
+
+def _corr_vs_merge(fpt_a, fpt_b, merge_step, n_bins=8):
+    valid = (merge_step >= 0) & (fpt_a > 0) & (fpt_a < _E44_MAX_STEPS) & \
+            (fpt_b > 0) & (fpt_b < _E44_MAX_STEPS)
+    mt = merge_step[valid].astype(np.float64)
+    fa = fpt_a[valid].astype(np.float64)
+    fb = fpt_b[valid].astype(np.float64)
+    if len(mt) < 100:
+        return np.array([]), np.array([]), np.array([])
+    edges = np.percentile(mt, np.linspace(0, 100, n_bins + 1))
+    edges = np.unique(edges)
+    n_actual = len(edges) - 1
+    bin_centers = np.zeros(n_actual)
+    bin_rs = np.zeros(n_actual)
+    bin_counts = np.zeros(n_actual, dtype=int)
+    for b in range(n_actual):
+        lo, hi = edges[b], edges[b + 1]
+        mask = (mt >= lo) & (mt < hi) if b < n_actual - 1 else (mt >= lo) & (mt <= hi)
+        cnt = np.sum(mask)
+        bin_counts[b] = cnt
+        if cnt > 20:
+            bin_centers[b] = np.mean(mt[mask])
+            bin_rs[b], _ = pearsonr(fa[mask], fb[mask])
+        else:
+            bin_centers[b] = (lo + hi) / 2
+            bin_rs[b] = np.nan
+    return bin_centers, bin_rs, bin_counts
+
+
+def _burst_cov_vs_merge(burst_a, burst_b, merge_step, fpt_a, fpt_b,
+                        burst_windows, n_bins=6):
+    valid = (merge_step >= 0) & (fpt_a > 0) & (fpt_a < _E44_MAX_STEPS) & \
+            (fpt_b > 0) & (fpt_b < _E44_MAX_STEPS)
+    mt = merge_step[valid].astype(np.float64)
+    if len(mt) < 100:
+        return {}
+    edges = np.percentile(mt, np.linspace(0, 100, n_bins + 1))
+    edges = np.unique(edges)
+    n_actual = len(edges) - 1
+    results = {}
+    for j_idx, J in enumerate(burst_windows):
+        ba = burst_a[valid, j_idx].astype(np.float64)
+        bb = burst_b[valid, j_idx].astype(np.float64)
+        centers = np.zeros(n_actual)
+        covs = np.zeros(n_actual)
+        for b in range(n_actual):
+            lo, hi = edges[b], edges[b + 1]
+            mask = (mt >= lo) & (mt < hi) if b < n_actual - 1 else (mt >= lo) & (mt <= hi)
+            cnt = np.sum(mask)
+            if cnt > 20:
+                centers[b] = np.mean(mt[mask])
+                covs[b] = np.cov(ba[mask], bb[mask])[0, 1]
+            else:
+                centers[b] = (lo + hi) / 2
+                covs[b] = np.nan
+        results[J] = (centers, covs)
+    return results
+
+
+def exp44_coupled_hmm():
+    print("\n" + "=" * 60)
+    print("[Exp 44] Coupled HMM Simulation")
+    print("=" * 60)
+
+    N_WALKS   = 1_000_000
+    N_PAIRS   = 500_000
+    N_UNIVERSE = 10_000_000
+
+    # Build parity sequences
+    print(f"\nBuilding parity sequences from {_E44_PARITY_LIM:,} integers...")
+    parity44 = np.zeros((_E44_PARITY_LIM, _E44_PARITY_MAXL), dtype=np.uint8)
+    seq_len44 = np.zeros(_E44_PARITY_LIM, dtype=np.int32)
+    _compute_parity_sequences(_E44_PARITY_LIM, _E44_PARITY_MAXL, parity44, seq_len44)
+    print(f"  Done. Median seq length = {np.median(seq_len44):.0f}")
+
+    # Build p_odd tables
+    p_odd_tables = {}
+    for k in _E44_K_VALUES:
+        p_odd = _build_p_odd_table(k, parity44, seq_len44, _E44_PARITY_LIM)
+        p_odd_tables[k] = p_odd
+        n_states = 1 << k
+        print(f"\n  k={k}: {n_states} states")
+        for s in range(n_states):
+            bits = format(s, f'0{k}b')
+            print(f"    state {bits}: p_odd = {p_odd[s]:.4f}")
+
+    # ── Part A: single-walk bimodality sweep ──
+    print(f"\n{'─'*60}\nPart A: Single-walk bimodality sweep\n{'─'*60}")
+    rng = np.random.default_rng(44)
+    sample_ns = rng.integers(1, N_UNIVERSE + 1, size=N_WALKS, dtype=np.int64)
+    heights = np.log(sample_ns.astype(np.float64))
+    results_a = {}
+    for k in _E44_K_VALUES:
+        print(f"\n  k={k}: sampling {N_WALKS:,} walks...")
+        init_states = _compute_initial_kgrams(sample_ns, k)
+        fpt = _walk44_kgram(heights, init_states, p_odd_tables[k],
+                            k, _E44_LOG2, _E44_LOG3, _E44_MAX_STEPS)
+        valid = fpt[(fpt > 0) & (fpt < _E44_MAX_STEPS)]
+        print(f"    Valid FPTs: {len(valid):,} / {N_WALKS:,}")
+        print(f"    Mean={np.mean(valid):.1f}, Std={np.std(valid):.1f}")
+        bins = np.linspace(1, np.percentile(valid, 99.5), 120)
+        hist, edges = np.histogram(valid, bins=bins, density=True)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        bic_uni, bic_bi, delta, popt_uni, popt_bi = _fit_and_bic44(centers, hist)
+        results_a[k] = (delta, popt_uni, popt_bi, valid, centers, hist)
+        label = "BIMODAL" if delta < -10 else "unimodal"
+        print(f"    ΔBIC = {delta:+.1f} → {label}")
+
+    # ── Part B: coupled pairs ──
+    print(f"\n{'─'*60}\nPart B: Coupled pair simulation (merge-time)\n{'─'*60}")
+    pair_ns   = rng.integers(2, N_UNIVERSE, size=N_PAIRS, dtype=np.int64)
+    pair_ns1  = pair_ns + 1
+    heights_n  = np.log(pair_ns.astype(np.float64))
+    heights_n1 = np.log(pair_ns1.astype(np.float64))
+    results_b = {}
+    for k in _E44_K_VALUES:
+        print(f"\n  k={k}: running {N_PAIRS:,} coupled pairs...")
+        states_n  = _compute_initial_kgrams(pair_ns, k)
+        states_n1 = _compute_initial_kgrams(pair_ns1, k)
+        fpt_a, fpt_b, merge_step, burst_a, burst_b = _walk44_coupled(
+            heights_n, heights_n1, states_n, states_n1,
+            p_odd_tables[k], k, _E44_LOG2, _E44_LOG3, _E44_MAX_STEPS, _E44_BURST_WINS)
+        valid_mask = (fpt_a > 0) & (fpt_a < _E44_MAX_STEPS) & \
+                     (fpt_b > 0) & (fpt_b < _E44_MAX_STEPS)
+        fa = fpt_a[valid_mask].astype(np.float64)
+        fb = fpt_b[valid_mask].astype(np.float64)
+        print(f"    Valid pairs: {len(fa):,}")
+        r_all, p_val = pearsonr(fa, fb)
+        print(f"    Overall Pearson r = {r_all:.4f} (p = {p_val:.2e})")
+        n_merged = np.sum((merge_step >= 0) & valid_mask)
+        n_never  = np.sum((merge_step < 0)  & valid_mask)
+        print(f"    Merged: {n_merged:,} / Never merged: {n_never:,}")
+        if n_merged > 0:
+            mt_valid = merge_step[(merge_step >= 0) & valid_mask]
+            print(f"    Merge time: median={np.median(mt_valid):.0f}, "
+                  f"mean={np.mean(mt_valid):.1f}, max={np.max(mt_valid)}")
+        mc, mr, mcnt = _corr_vs_merge(fpt_a, fpt_b, merge_step, n_bins=8)
+        print(f"    Corr vs merge-distance ({len(mc)} bins):")
+        for i in range(len(mc)):
+            if not np.isnan(mr[i]):
+                print(f"      merge~{mc[i]:.0f}: r={mr[i]:+.4f} (n={mcnt[i]})")
+        burst_res = _burst_cov_vs_merge(burst_a, burst_b, merge_step,
+                                        fpt_a, fpt_b, _E44_BURST_WINS, n_bins=6)
+        results_b[k] = (r_all, p_val, mc, mr, mcnt, burst_res, fpt_a, fpt_b, merge_step)
+
+    # ── Part C summary ──
+    print(f"\n{'─'*60}\nPart C: Burst anti-covariance\n{'─'*60}")
+    for k in _E44_K_VALUES:
+        burst_res = results_b[k][5]
+        if not burst_res:
+            print(f"  k={k}: no data")
+            continue
+        print(f"\n  k={k}:")
+        for J in _E44_BURST_WINS:
+            if J not in burst_res:
+                continue
+            centers, covs = burst_res[J]
+            valid_covs = covs[~np.isnan(covs)]
+            if len(valid_covs) == 0:
+                continue
+            print(f"    J={J:3d}: Cov range [{np.min(valid_covs):+.4f}, "
+                  f"{np.max(valid_covs):+.4f}], "
+                  f"early={covs[0]:+.4f}, late={covs[-1]:+.4f}")
+
+    # ── Summary table ──
+    print(f"\n{'='*60}\nSUMMARY\n{'='*60}")
+    print("\nPart A — ΔBIC by k:")
+    print(f"  {'k':>3}  {'ΔBIC':>8}  {'Verdict':>10}")
+    for k in _E44_K_VALUES:
+        delta = results_a[k][0]
+        print(f"  {k:>3}  {delta:>+8.1f}  {'BIMODAL' if delta < -10 else 'unimodal':>10}")
+    print("\nPart B — Pair correlations by k:")
+    print(f"  {'k':>3}  {'r_all':>8}  {'r_early':>8}  {'r_late':>8}")
+    for k in _E44_K_VALUES:
+        r_all = results_b[k][0]
+        mr = results_b[k][3]
+        r_early = mr[0]  if len(mr) > 0 and not np.isnan(mr[0])  else np.nan
+        r_late  = mr[-1] if len(mr) > 0 and not np.isnan(mr[-1]) else np.nan
+        print(f"  {k:>3}  {r_all:>+8.4f}  {r_early:>+8.4f}  {r_late:>+8.4f}")
+
+    # ── Figure ──
+    fig, axes = plt.subplots(4, 3, figsize=(16, 18))
+    fig.suptitle("Exp 44 — Coupled HMM: k-gram Memory Walk", fontsize=14, y=0.98)
+
+    for col, k in enumerate([1, 2, 3]):
+        ax = axes[0, col]
+        delta, popt_uni, popt_bi, valid, centers, hist = results_a[k]
+        ax.bar(centers, hist, width=centers[1]-centers[0], alpha=0.5, color='steelblue')
+        xf = np.linspace(centers[0], centers[-1], 300)
+        if popt_uni is not None:
+            ax.plot(xf, lognormal(xf, *popt_uni), 'r-', lw=1.5, label='Uni-LN')
+        if popt_bi is not None:
+            ax.plot(xf, double_lognormal(xf, *popt_bi), 'g--', lw=1.5, label='Bi-LN')
+        ax.set_title(f"k={k}  ΔBIC={delta:+.1f} ({'BIMODAL' if delta < -10 else 'unimodal'})", fontsize=10)
+        ax.set_xlabel("FPT (steps)"); ax.set_ylabel("Density"); ax.legend(fontsize=7)
+
+    for col, k in enumerate([4, 5]):
+        ax = axes[1, col]
+        delta, popt_uni, popt_bi, valid, centers, hist = results_a[k]
+        ax.bar(centers, hist, width=centers[1]-centers[0], alpha=0.5, color='steelblue')
+        xf = np.linspace(centers[0], centers[-1], 300)
+        if popt_uni is not None:
+            ax.plot(xf, lognormal(xf, *popt_uni), 'r-', lw=1.5, label='Uni-LN')
+        if popt_bi is not None:
+            ax.plot(xf, double_lognormal(xf, *popt_bi), 'g--', lw=1.5, label='Bi-LN')
+        ax.set_title(f"k={k}  ΔBIC={delta:+.1f} ({'BIMODAL' if delta < -10 else 'unimodal'})", fontsize=10)
+        ax.set_xlabel("FPT (steps)"); ax.set_ylabel("Density"); ax.legend(fontsize=7)
+
+    ax = axes[1, 2]
+    deltas = [results_a[k][0] for k in _E44_K_VALUES]
+    ax.plot(_E44_K_VALUES, deltas, 'bo-', lw=2, markersize=8)
+    ax.axhline(-10, color='red', ls='--', lw=1, label='Bimodal threshold')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("k (memory depth)"); ax.set_ylabel("ΔBIC (bi − uni)")
+    ax.set_title("ΔBIC vs k", fontsize=10); ax.legend(fontsize=8); ax.set_xticks(_E44_K_VALUES)
+
+    ax = axes[2, 0]
+    rs = [results_b[k][0] for k in _E44_K_VALUES]
+    colors = ['steelblue' if r >= 0 else 'salmon' for r in rs]
+    ax.bar(_E44_K_VALUES, rs, color=colors, edgecolor='black', width=0.6)
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("k"); ax.set_ylabel("Pearson r"); ax.set_title("Overall pair correlation vs k", fontsize=10)
+    ax.set_xticks(_E44_K_VALUES)
+
+    ax = axes[2, 1]
+    best_k = max(_E44_K_VALUES, key=lambda k: len(results_b[k][3]))
+    mc, mr, mcnt = results_b[best_k][2:5]
+    valid_pts = ~np.isnan(mr)
+    if np.any(valid_pts):
+        ax.plot(mc[valid_pts], mr[valid_pts], 'ko-', lw=2, markersize=6)
+        ax.fill_between(mc[valid_pts], mr[valid_pts], 0, where=mr[valid_pts] < 0, alpha=0.2, color='salmon')
+        ax.fill_between(mc[valid_pts], mr[valid_pts], 0, where=mr[valid_pts] >= 0, alpha=0.2, color='steelblue')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("Merge distance (steps)"); ax.set_ylabel("Pearson r")
+    ax.set_title(f"r vs merge distance (k={best_k})", fontsize=10)
+
+    ax = axes[2, 2]
+    cmap44 = plt.cm.viridis(np.linspace(0.1, 0.9, len(_E44_K_VALUES)))
+    for idx, k in enumerate(_E44_K_VALUES):
+        mc, mr, _ = results_b[k][2:5]
+        valid_pts = ~np.isnan(mr)
+        if np.any(valid_pts):
+            ax.plot(mc[valid_pts], mr[valid_pts], 'o-', color=cmap44[idx],
+                    lw=1.5, markersize=4, label=f'k={k}')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("Merge distance (steps)"); ax.set_ylabel("Pearson r")
+    ax.set_title("r vs merge distance (all k)", fontsize=10); ax.legend(fontsize=7)
+
+    ax = axes[3, 0]
+    burst_res = results_b[best_k][5]
+    colors_j = ['#1f77b4', '#ff7f0e', '#2ca02c', '#d62728']
+    for j_idx, J in enumerate(_E44_BURST_WINS):
+        if J not in burst_res:
+            continue
+        centers, covs = burst_res[J]
+        vp = ~np.isnan(covs)
+        if np.any(vp):
+            ax.plot(centers[vp], covs[vp], 'o-', color=colors_j[j_idx], lw=1.5, markersize=4, label=f'J={J}')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("Merge distance"); ax.set_ylabel("Cov(odds_a, odds_b)")
+    ax.set_title(f"Burst anti-covariance (k={best_k})", fontsize=10); ax.legend(fontsize=7)
+
+    ax = axes[3, 1]
+    J_focus = 50
+    for idx, k in enumerate(_E44_K_VALUES):
+        br = results_b[k][5]
+        if J_focus not in br:
+            continue
+        centers, covs = br[J_focus]
+        vp = ~np.isnan(covs)
+        if np.any(vp):
+            ax.plot(centers[vp], covs[vp], 'o-', color=cmap44[idx], lw=1.5, markersize=4, label=f'k={k}')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("Merge distance"); ax.set_ylabel(f"Cov at J={J_focus}")
+    ax.set_title(f"Burst Cov J={J_focus} (all k)", fontsize=10); ax.legend(fontsize=7)
+
+    ax = axes[3, 2]
+    ax.axis('off')
+    table_data = []
+    for k in _E44_K_VALUES:
+        delta = results_a[k][0]
+        r_all = results_b[k][0]
+        mr = results_b[k][3]
+        r_early = mr[0]  if len(mr) > 0 and not np.isnan(mr[0])  else np.nan
+        r_late  = mr[-1] if len(mr) > 0 and not np.isnan(mr[-1]) else np.nan
+        bimodal = "Yes" if delta < -10 else "No"
+        table_data.append([str(k), f"{delta:+.1f}", bimodal,
+                           f"{r_all:+.4f}", f"{r_early:+.3f}", f"{r_late:+.3f}"])
+    t = ax.table(cellText=table_data,
+                 colLabels=['k', 'ΔBIC', 'Bimod?', 'r(all)', 'r(early)', 'r(late)'],
+                 loc='center', cellLoc='center')
+    t.auto_set_font_size(False); t.set_fontsize(9); t.scale(1.0, 1.6)
+    ax.set_title("Summary", fontsize=10, pad=20)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    savefig("44_coupled_hmm.png")
+    print("\n  Exp 44 complete.")
+    return {"results_a": results_a, "results_b": results_b}
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# Experiment 45 — Quasi-stationary basins on the accelerated odd map
+# ═════════════════════════════════════════════════════════════════════════
+
+_E45_K_VALUES       = [2, 3, 4]
+_E45_MAX_ODD_STEPS  = 200
+
+
+@njit
+def _v2_numba(x):
+    if x == 0:
+        return 0
+    k = 0
+    while (x & 1) == 0:
+        x = x >> 1
+        k += 1
+    return k
+
+
+@njit
+def _syracuse_map(m):
+    y = 3 * m + 1
+    b = _v2_numba(y)
+    return y >> b, b
+
+
+@njit
+def _initial_odd_reduction(n):
+    return n >> _v2_numba(n)
+
+
+@njit
+def _build_trajectories45(limit, max_steps, K, k):
+    n_states = 1 << (k - 1)
+    mask = (1 << k) - 1
+
+    step_count      = np.zeros(limit, dtype=np.int32)
+    absorbed        = np.zeros(limit, dtype=np.bool_)
+    initial_residues = np.zeros(limit, dtype=np.int32)
+
+    C       = np.zeros((n_states, n_states), dtype=np.int64)
+    N_cnt   = np.zeros(n_states, dtype=np.int64)
+    hazard  = np.zeros(n_states, dtype=np.int64)
+
+    for i in range(limit):
+        n = np.int64(i + 1)
+        m = _initial_odd_reduction(n)
+
+        s = int((m & mask) >> 1)
+        initial_residues[i] = s
+
+        steps = 0
+        absorbed_flag = False
+        prev_s = s
+
+        while steps < max_steps and m >= K:
+            m, b = _syracuse_map(m)
+            steps += 1
+
+            if m < K:
+                absorbed_flag = True
+                if prev_s < n_states:
+                    hazard[prev_s] += 1
+                break
+
+            s = int((m & mask) >> 1)
+            if prev_s < n_states and s < n_states and s != prev_s:
+                C[prev_s, s] += 1
+                N_cnt[prev_s] += 1
+            prev_s = s
+
+        if not absorbed_flag and prev_s < n_states:
+            hazard[prev_s] += 1
+
+        step_count[i] = steps
+        absorbed[i] = absorbed_flag
+
+    return step_count, absorbed, initial_residues, C, N_cnt, hazard
+
+
+def _spectral_clustering45(Q):
+    vals, vecs = eig(Q)
+    idx = np.argsort(np.abs(vals))[::-1]
+    vals = vals[idx]
+    vecs = vecs[:, idx]
+    v2 = np.real(vecs[:, 1])
+    basin = np.where(v2 >= 0, 1, 0)
+    return vals, v2, basin
+
+
+def _absorption_time_stats45(step_count, absorbed, basins, limit):
+    tau = step_count.copy()
+    tau[~absorbed] = _E45_MAX_ODD_STEPS
+    basin_plus  = basins == 1
+    basin_minus = basins == 0
+    tau_plus  = tau[basin_plus  & absorbed]
+    tau_minus = tau[basin_minus & absorbed]
+    pi_plus  = np.sum(basin_plus)  / limit
+    pi_minus = np.sum(basin_minus) / limit
+    return tau, tau_plus, tau_minus, pi_plus, pi_minus
+
+
+def _hist_and_bic45(data, bins_count):
+    if data.size == 0:
+        return np.array([]), np.array([]), np.nan
+    hi = np.percentile(data, 99)
+    if not np.isfinite(hi) or hi <= 1:
+        hi = max(float(np.max(data)), 1.0)
+    bins = np.linspace(1, hi, bins_count)
+    if bins.size < 2:
+        return np.array([]), np.array([]), np.nan
+    hist, edges = np.histogram(data, bins=bins, density=True)
+    centers = 0.5 * (edges[:-1] + edges[1:])
+    if centers.size < 3:
+        return centers, hist, np.nan
+    bic_uni_val, bic_bi_val, delta, _, _ = _fit_and_bic44(centers, hist)
+    return centers, hist, delta
+
+
+def exp45_quasi_stationary_basins():
+    print("\n" + "=" * 60)
+    print("[Exp 45] Quasi-stationary basins on accelerated odd map")
+    print("=" * 60)
+
+    N_WALKS = 100_000
+    results = {}
+
+    for k in _E45_K_VALUES:
+        print(f"\n{'─'*60}")
+        print(f"k = {k} (states = {1 << (k-1)}, K = {1 << k})")
+        print(f"{'─'*60}")
+        K = 1 << k
+
+        print(f"\n  Building trajectories for {N_WALKS:,} integers...")
+        steps, absorbed, init_residues, C, N_cnt, h = \
+            _build_trajectories45(N_WALKS, _E45_MAX_ODD_STEPS, K, k)
+        n_absorbed = np.sum(absorbed)
+        print(f"    Absorbed: {n_absorbed:,} / {N_WALKS:,} ({100*n_absorbed/N_WALKS:.1f}%)")
+
+        n_states = 1 << (k - 1)
+        total_visits = N_cnt + h
+        Q = np.zeros((n_states, n_states), dtype=np.float64)
+        for s in range(n_states):
+            if total_visits[s] > 0:
+                for sp in range(n_states):
+                    Q[s, sp] = C[s, sp] / total_visits[s]
+        row_sums = Q.sum(axis=1)
+        print(f"    Row sums: min={row_sums.min():.4f}, max={row_sums.max():.4f}")
+
+        vals, v2_vec, basin_labels = _spectral_clustering45(Q)
+        lambda1 = np.abs(vals[0])
+        lambda2 = np.abs(vals[1])
+        gap = lambda1 - lambda2
+        print(f"    λ1 = {lambda1:.6f}, λ2 = {lambda2:.6f}, gap = {gap:.6f}")
+
+        basins = np.array([basin_labels[init_residues[i]] if steps[i] > 0 else 0
+                           for i in range(N_WALKS)], dtype=np.int8)
+        tau, tau_plus, tau_minus, pi_plus, pi_minus = \
+            _absorption_time_stats45(steps, absorbed, basins, N_WALKS)
+
+        mean_plus  = np.mean(tau_plus)  if tau_plus.size  > 0 else np.nan
+        mean_minus = np.mean(tau_minus) if tau_minus.size > 0 else np.nan
+        print(f"    Basin +: {pi_plus*100:.1f}%, τ mean = "
+              f"{'n/a' if not np.isfinite(mean_plus) else f'{mean_plus:.1f}'}")
+        print(f"    Basin -: {pi_minus*100:.1f}%, τ mean = "
+              f"{'n/a' if not np.isfinite(mean_minus) else f'{mean_minus:.1f}'}")
+
+        valid_tau = tau[absorbed]
+        centers, hist, delta_bic = _hist_and_bic45(valid_tau, 80)
+        if np.isfinite(delta_bic):
+            print(f"    Overall ΔBIC = {delta_bic:+.1f} → "
+                  f"{'BIMODAL' if delta_bic < -10 else 'unimodal'}")
+        else:
+            print("    Overall ΔBIC = n/a")
+
+        centers_p, hist_p, delta_bic_p = _hist_and_bic45(tau_plus, 50)
+        centers_m, hist_m, delta_bic_m = _hist_and_bic45(tau_minus, 50)
+        print(f"    Basin + ΔBIC = "
+              f"{'n/a' if not np.isfinite(delta_bic_p) else f'{delta_bic_p:+.1f}'}, "
+              f"Basin - ΔBIC = "
+              f"{'n/a' if not np.isfinite(delta_bic_m) else f'{delta_bic_m:+.1f}'}")
+
+        # Neighbor coupling
+        ns = np.arange(1, N_WALKS + 1)
+        same = np.sum(basins[:-1] == basins[1:])
+        p_diff = 1.0 - same / (N_WALKS - 1)
+        valid_nb = (tau[:-1] < _E45_MAX_ODD_STEPS) & (tau[1:] < _E45_MAX_ODD_STEPS)
+        if np.sum(valid_nb) > 100:
+            r_nb, p_nb = pearsonr(tau[:-1][valid_nb].astype(float),
+                                  tau[1:][valid_nb].astype(float))
+        else:
+            r_nb, p_nb = 0.0, 1.0
+        print(f"    P(diff basin) = {p_diff:.4f}, Corr(τ_n, τ_n+1) = {r_nb:.4f} (p={p_nb:.2e})")
+
+        results[k] = dict(
+            lambda1=lambda1, lambda2=lambda2, gap=gap,
+            pi_plus=pi_plus, pi_minus=pi_minus,
+            tau_plus_mean=mean_plus, tau_minus_mean=mean_minus,
+            delta_bic=delta_bic, delta_bic_p=delta_bic_p, delta_bic_m=delta_bic_m,
+            p_diff_basin=p_diff, tau_corr=r_nb, tau_pval=p_nb,
+            Q=Q, vals=vals, v2=v2_vec, basin_labels=basin_labels,
+            tau=tau, basins=basins, absorbed=absorbed,
+            centers=centers, hist=hist,
+            centers_p=centers_p, hist_p=hist_p,
+            centers_m=centers_m, hist_m=hist_m,
+        )
+
+    # Summary
+    print(f"\n{'='*60}\nSUMMARY\n{'='*60}")
+    print("\n| k | λ1 | λ2 | gap | π+ | π- | ΔBIC | ΔBIC+ | ΔBIC- | P(diff) | r(τ) |")
+    print("|" + "-"*71 + "|")
+    for k in _E45_K_VALUES:
+        r = results[k]
+        print(f"| {k} | {r['lambda1']:.4f} | {r['lambda2']:.4f} | {r['gap']:.4f} | "
+              f"{r['pi_plus']:.2f} | {r['pi_minus']:.2f} | {r['delta_bic']:+.1f} | "
+              f"{r['delta_bic_p']:+.1f} | {r['delta_bic_m']:+.1f} | "
+              f"{r['p_diff_basin']:.3f} | {r['tau_corr']:+.3f} |")
+
+    # Figure
+    def _plot_hist45(ax, centers, hist, color, label=None):
+        if centers.size < 2 or hist.size == 0:
+            return False
+        ax.bar(centers, hist, width=centers[1]-centers[0], alpha=0.5, color=color, label=label)
+        return True
+
+    fig, axes = plt.subplots(4, 3, figsize=(16, 16))
+    fig.suptitle("Exp 45 — Quasi-stationary basins on Syracuse map", fontsize=14, y=0.98)
+
+    for col, k in enumerate(_E45_K_VALUES):
+        ax = axes[0, col]
+        r = results[k]
+        if not _plot_hist45(ax, r['centers'], r['hist'], 'steelblue'):
+            ax.text(0.5, 0.5, "No data", ha='center', va='center', transform=ax.transAxes)
+        bimod = "BIMODAL" if np.isfinite(r['delta_bic']) and r['delta_bic'] < -10 else "unimodal"
+        ax.set_title(f"k={k} τ dist, ΔBIC={r['delta_bic']:+.1f} ({bimod})", fontsize=10)
+        ax.set_xlabel("Absorption time (odd steps)"); ax.set_ylabel("Density")
+
+    ax = axes[0, 2] if len(_E45_K_VALUES) < 3 else None  # already filled
+    # spectral gap bar
+    ax = axes[0, 2]
+    # override: if K_VALUES has 3 entries cols 0,1,2 are all used — add gap bar in row 1
+    gaps = [results[k]['gap'] for k in _E45_K_VALUES]
+    axes[1, 2].bar(_E45_K_VALUES, gaps, color='steelblue', edgecolor='black')
+    axes[1, 2].set_xlabel("k"); axes[1, 2].set_ylabel("Spectral gap λ1 - |λ2|")
+    axes[1, 2].set_title("Spectral gap vs k", fontsize=10); axes[1, 2].set_xticks(_E45_K_VALUES)
+
+    for col, k in enumerate(_E45_K_VALUES):
+        ax = axes[1, col]
+        r = results[k]
+        has_p = _plot_hist45(ax, r['centers_p'], r['hist_p'], 'green', 'Basin +')
+        has_m = _plot_hist45(ax, r['centers_m'], r['hist_m'], 'red',   'Basin -')
+        if not (has_p or has_m):
+            ax.text(0.5, 0.5, "No data", ha='center', va='center', transform=ax.transAxes)
+        ax.set_title(f"k={k} basin-conditioned τ", fontsize=10)
+        ax.set_xlabel("Absorption time"); ax.set_ylabel("Density")
+        if has_p or has_m:
+            ax.legend(fontsize=7)
+
+    for col, k in enumerate(_E45_K_VALUES):
+        ax = axes[2, col]
+        r = results[k]
+        ev = np.abs(r['vals'][:min(10, len(r['vals']))])
+        ax.bar(np.arange(len(ev)), ev, color='steelblue', edgecolor='black')
+        ax.axhline(1.0, color='red', ls='--', lw=1)
+        ax.set_xlabel("Eigenvalue index"); ax.set_ylabel("|λ|")
+        ax.set_title(f"k={k} spectrum", fontsize=10)
+
+    ax = axes[2, 2]
+    lambda1s = [results[k]['lambda1'] for k in _E45_K_VALUES]
+    ax.plot(_E45_K_VALUES, lambda1s, 'bo-', lw=2, markersize=8)
+    ax.axhline(1.0, color='red', ls='--', lw=1)
+    ax.set_xlabel("k"); ax.set_ylabel("λ1"); ax.set_title("λ1 vs k", fontsize=10)
+    ax.set_xticks(_E45_K_VALUES)
+
+    ax = axes[3, 0]
+    p_diffs = [results[k]['p_diff_basin'] for k in _E45_K_VALUES]
+    ax.bar(_E45_K_VALUES, p_diffs, color='steelblue', edgecolor='black')
+    ax.axhline(0.5, color='red', ls='--', lw=1)
+    ax.set_xlabel("k"); ax.set_ylabel("P(diff basin)")
+    ax.set_title("Neighbor basin difference", fontsize=10); ax.set_xticks(_E45_K_VALUES)
+
+    ax = axes[3, 1]
+    rs_45 = [results[k]['tau_corr'] for k in _E45_K_VALUES]
+    colors_45 = ['steelblue' if r >= 0 else 'salmon' for r in rs_45]
+    ax.bar(_E45_K_VALUES, rs_45, color=colors_45, edgecolor='black')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("k"); ax.set_ylabel("Corr(τ_n, τ_{n+1})")
+    ax.set_title("Neighbor τ correlation", fontsize=10); ax.set_xticks(_E45_K_VALUES)
+
+    ax = axes[3, 2]
+    ax.axis('off')
+    table_data = []
+    for k in _E45_K_VALUES:
+        r = results[k]
+        bimod = "Yes" if np.isfinite(r['delta_bic']) and r['delta_bic'] < -10 else "No"
+        table_data.append([str(k), f"{r['lambda1']:.4f}", f"{r['gap']:.4f}",
+                           f"{r['delta_bic']:+.1f}", bimod, f"{r['tau_corr']:+.3f}"])
+    t = ax.table(cellText=table_data,
+                 colLabels=['k', 'λ1', 'gap', 'ΔBIC', 'Bimod?', 'r(τ)'],
+                 loc='center', cellLoc='center')
+    t.auto_set_font_size(False); t.set_fontsize(9); t.scale(1.0, 1.6)
+    ax.set_title("Summary", fontsize=10, pad=20)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    savefig("45_quasi_stationary_basins.png")
+    print("\n  Exp 45 complete.")
+    return results
+
+
+# ═════════════════════════════════════════════════════════════════════════
+# Experiment 46 — Multi-basin spectral partition of the Syracuse map
+# ═════════════════════════════════════════════════════════════════════════
+
+def exp46_multi_basin_spectral():
+    """Sweep basin count from 2 to n_states using the full eigenvector
+    embedding of Q.  For each partition asks:
+      (a) Are within-basin τ distributions unimodal?
+      (b) Do consecutive integers n, n+1 land in different basins?
+      (c) Is the τ correlation negative for different-basin pairs?
+    """
+    from sklearn.cluster import KMeans
+
+    print("\n" + "=" * 60)
+    print("[Exp 46] Multi-basin spectral partition")
+    print("=" * 60)
+
+    N_WALKS      = 100_000
+    SWEEP_K      = [3, 4]          # k=2 has only 2 states — not interesting to sweep
+    SPECTRUM_K   = [2, 3, 4]       # show eigenvalue spectra for all three
+
+    all_results = {}
+
+    # ── Build Q for each k (including k=2 for spectrum plot) ──
+    for k in SPECTRUM_K:
+        K        = 1 << k
+        n_states = 1 << (k - 1)
+
+        print(f"\n{'─'*60}")
+        print(f"k={k}: {n_states} states")
+
+        steps, absorbed, init_residues, C, N_cnt, h = \
+            _build_trajectories45(N_WALKS, _E45_MAX_ODD_STEPS, K, k)
+
+        total_visits = N_cnt + h
+        Q = np.zeros((n_states, n_states), dtype=np.float64)
+        for s in range(n_states):
+            if total_visits[s] > 0:
+                for sp in range(n_states):
+                    Q[s, sp] = C[s, sp] / total_visits[s]
+
+        vals_c, vecs_c = eig(Q)
+        idx = np.argsort(np.abs(vals_c))[::-1]
+        vals_sorted = np.real(vals_c[idx])
+        vecs_sorted = np.real(vecs_c[:, idx])
+        eig_mags    = np.abs(vals_c[idx])
+
+        print(f"  |λ|: {[f'{v:.4f}' for v in eig_mags]}")
+
+        tau = steps.copy()
+        tau[~absorbed] = _E45_MAX_ODD_STEPS
+
+        # ── spectral gaps ──
+        gaps = np.diff(eig_mags)          # gaps[i] = |λ_{i+1}| - |λ_i|  (negative = drop)
+        best_cut = int(np.argmin(gaps)) + 1   # basin count at the largest drop
+        print(f"  Largest spectral gap after index {best_cut} "
+              f"(drop = {gaps[best_cut-1]:.4f})")
+
+        sweep = {}
+        if k in SWEEP_K:
+            max_basins = n_states
+            for n_basins in range(2, max_basins + 1):
+                X = vecs_sorted[:, :n_basins]   # embed in top-m eigenvectors
+
+                if n_basins >= n_states:
+                    basin_labels = np.arange(n_states)
+                else:
+                    km = KMeans(n_clusters=n_basins, n_init=50,
+                                random_state=46, max_iter=500)
+                    basin_labels = km.fit_predict(X)
+
+                # assign integers to basins via initial residue
+                basins = np.zeros(N_WALKS, dtype=np.int32)
+                valid_int = steps > 0
+                basins[valid_int] = basin_labels[init_residues[valid_int]]
+
+                # within-basin ΔBIC
+                basin_deltas = []
+                basin_sizes  = []
+                for b in range(n_basins):
+                    mask   = (basins == b) & absorbed
+                    tau_b  = tau[mask]
+                    basin_sizes.append(int(np.sum(mask)))
+                    if tau_b.size >= 50:
+                        _, _, db = _hist_and_bic45(tau_b, 50)
+                        basin_deltas.append(db)
+                    else:
+                        basin_deltas.append(np.nan)
+
+                arr_d      = np.array(basin_deltas)
+                max_delta  = float(np.nanmax(arr_d))
+                n_bimodal  = int(np.sum(arr_d < -10))
+                all_unimod = (n_bimodal == 0)
+
+                # neighbor basin analysis
+                same_mask = basins[:-1] == basins[1:]
+                p_diff    = float(1.0 - np.mean(same_mask))
+
+                valid_nb  = ((tau[:-1] < _E45_MAX_ODD_STEPS) &
+                             (tau[1:]  < _E45_MAX_ODD_STEPS))
+                t0 = tau[:-1][valid_nb].astype(float)
+                t1 = tau[1:][valid_nb].astype(float)
+                r_all, _  = pearsonr(t0, t1)
+
+                sv = same_mask & valid_nb
+                dv = ~same_mask & valid_nb
+                r_same = float(pearsonr(tau[:-1][sv].astype(float),
+                                        tau[1:][sv].astype(float))[0]) \
+                         if np.sum(sv) > 50 else np.nan
+                r_diff = float(pearsonr(tau[:-1][dv].astype(float),
+                                        tau[1:][dv].astype(float))[0]) \
+                         if np.sum(dv) > 50 else np.nan
+
+                sweep[n_basins] = dict(
+                    basin_labels=basin_labels,
+                    basin_deltas=basin_deltas,
+                    basin_sizes=basin_sizes,
+                    max_delta=max_delta,
+                    n_bimodal=n_bimodal,
+                    all_unimod=all_unimod,
+                    p_diff=p_diff,
+                    r_all=r_all,
+                    r_same=r_same,
+                    r_diff=r_diff,
+                    basins=basins.copy(),
+                )
+                print(f"  n_basins={n_basins}: max_ΔBIC={max_delta:+.1f} "
+                      f"({'all unimodal' if all_unimod else f'{n_bimodal} bimodal'}), "
+                      f"P(diff)={p_diff:.3f}, "
+                      f"r_all={r_all:+.4f}, r_same={r_same:+.4f}, "
+                      f"r_diff={r_diff:+.4f}")
+
+        all_results[k] = dict(
+            eig_mags=eig_mags,
+            gaps=gaps,
+            best_cut=best_cut,
+            vecs_sorted=vecs_sorted,
+            Q=Q,
+            tau=tau,
+            absorbed=absorbed,
+            init_residues=init_residues,
+            steps=steps,
+            n_states=n_states,
+            sweep=sweep,
+        )
+
+    # ── Summary ──
+    print(f"\n{'='*60}\nSUMMARY\n{'='*60}")
+    for k in SWEEP_K:
+        r = all_results[k]
+        print(f"\nk={k}:")
+        print(f"  {'m':>3}  {'max_ΔBIC':>10}  {'n_bimodal':>10}  "
+              f"{'P(diff)':>8}  {'r_all':>8}  {'r_same':>8}  {'r_diff':>8}")
+        for m, s in r['sweep'].items():
+            print(f"  {m:>3}  {s['max_delta']:>+10.1f}  {s['n_bimodal']:>10}  "
+                  f"{s['p_diff']:>8.3f}  {s['r_all']:>+8.4f}  "
+                  f"{s['r_same']:>+8.4f}  {s['r_diff']:>+8.4f}")
+
+    # ── Figure ──
+    fig, axes = plt.subplots(4, 3, figsize=(16, 18))
+    fig.suptitle("Exp 46 — Multi-basin spectral partition of the Syracuse map",
+                 fontsize=14, y=0.98)
+
+    # Row 0: eigenvalue spectra for k=2,3,4
+    for col, k in enumerate(SPECTRUM_K):
+        ax = axes[0, col]
+        r  = all_results[k]
+        ev = r['eig_mags']
+        ax.bar(np.arange(len(ev)), ev, color='steelblue', edgecolor='black')
+        ax.axhline(1.0, color='red', ls='--', lw=1, label='|λ|=1')
+        # mark largest gap
+        bc = r['best_cut']
+        ax.axvline(bc - 0.5, color='orange', ls='--', lw=1.5,
+                   label=f'gap cut → {bc} basins')
+        ax.set_xlabel("Eigenvalue index"); ax.set_ylabel("|λ|")
+        ax.set_title(f"k={k} eigenvalue spectrum", fontsize=10)
+        ax.legend(fontsize=7)
+
+    # Row 1: max within-basin ΔBIC vs n_basins (k=3 left, k=4 right, overlay center)
+    colors_k = {3: 'steelblue', 4: 'darkorange'}
+    for col, k in enumerate(SWEEP_K):
+        ax = axes[1, col]
+        sw = all_results[k]['sweep']
+        ms = sorted(sw.keys())
+        deltas = [sw[m]['max_delta'] for m in ms]
+        ax.plot(ms, deltas, 'o-', color=colors_k[k], lw=2, markersize=7)
+        ax.axhline(-10, color='red', ls='--', lw=1, label='bimodal threshold')
+        ax.axhline(0, color='gray', ls=':', lw=0.8)
+        ax.set_xlabel("Number of basins"); ax.set_ylabel("max within-basin ΔBIC")
+        ax.set_title(f"k={k}: max within-basin ΔBIC vs m", fontsize=10)
+        ax.set_xticks(ms); ax.legend(fontsize=8)
+
+    ax = axes[1, 2]
+    for k in SWEEP_K:
+        sw = all_results[k]['sweep']
+        ms = sorted(sw.keys())
+        frac_uni = [1 - sw[m]['n_bimodal'] / m for m in ms]
+        ax.plot(ms, frac_uni, 'o-', color=colors_k[k], lw=2, markersize=7, label=f'k={k}')
+    ax.axhline(1.0, color='red', ls='--', lw=1, label='all unimodal')
+    ax.set_xlabel("Number of basins"); ax.set_ylabel("Fraction of basins unimodal")
+    ax.set_title("Unimodal fraction vs m", fontsize=10)
+    ax.legend(fontsize=8)
+
+    # Row 2: P(diff basin), r_all, r_same vs r_diff
+    ax = axes[2, 0]
+    for k in SWEEP_K:
+        sw = all_results[k]['sweep']
+        ms = sorted(sw.keys())
+        ax.plot(ms, [sw[m]['p_diff'] for m in ms], 'o-',
+                color=colors_k[k], lw=2, markersize=7, label=f'k={k}')
+    ax.axhline(0.5, color='red', ls='--', lw=1, label='random (0.5)')
+    ax.set_xlabel("Number of basins"); ax.set_ylabel("P(n, n+1 in different basins)")
+    ax.set_title("Neighbor basin difference vs m", fontsize=10); ax.legend(fontsize=8)
+
+    ax = axes[2, 1]
+    for k in SWEEP_K:
+        sw = all_results[k]['sweep']
+        ms = sorted(sw.keys())
+        ax.plot(ms, [sw[m]['r_all']  for m in ms], 'o-',
+                color=colors_k[k], lw=2, markersize=7, label=f'k={k} r_all')
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("Number of basins"); ax.set_ylabel("Pearson r(τ_n, τ_{n+1})")
+    ax.set_title("Overall neighbor τ correlation vs m", fontsize=10); ax.legend(fontsize=8)
+
+    ax = axes[2, 2]
+    for k in SWEEP_K:
+        sw = all_results[k]['sweep']
+        ms = sorted(sw.keys())
+        r_same_vals = [sw[m]['r_same'] for m in ms]
+        r_diff_vals = [sw[m]['r_diff'] for m in ms]
+        ax.plot(ms, r_same_vals, 's--', color=colors_k[k], lw=1.5, markersize=6,
+                label=f'k={k} same-basin')
+        ax.plot(ms, r_diff_vals, 'o-',  color=colors_k[k], lw=2, markersize=7,
+                label=f'k={k} diff-basin', alpha=0.7)
+    ax.axhline(0, color='gray', ls=':', lw=0.8)
+    ax.set_xlabel("Number of basins")
+    ax.set_ylabel("Pearson r conditioned on basin pair")
+    ax.set_title("r_same vs r_diff vs m", fontsize=10); ax.legend(fontsize=7)
+
+    # Row 3: best partition for k=4 — τ distributions + neighbor matrix + summary
+    best_k  = 4
+    sw_best = all_results[best_k]['sweep']
+    # "best" = smallest m where all basins are unimodal (or max m if never)
+    best_m = max(sw_best.keys())
+    for m in sorted(sw_best.keys()):
+        if sw_best[m]['all_unimod']:
+            best_m = m
+            break
+
+    ax = axes[3, 0]
+    sr = sw_best[best_m]
+    cmap46 = plt.cm.tab10(np.linspace(0, 1, best_m))
+    tau46  = all_results[best_k]['tau']
+    abs46  = all_results[best_k]['absorbed']
+    for b in range(best_m):
+        mask  = (sr['basins'] == b) & abs46
+        tau_b = tau46[mask]
+        if tau_b.size < 10:
+            continue
+        hi = np.percentile(tau_b, 99)
+        bins = np.linspace(1, max(hi, 2), 50)
+        hist, edges = np.histogram(tau_b, bins=bins, density=True)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        ax.plot(centers, hist, color=cmap46[b], lw=1.5,
+                label=f'B{b} (n={sr["basin_sizes"][b]:,})')
+    ax.set_xlabel("Absorption time (odd steps)"); ax.set_ylabel("Density")
+    ax.set_title(f"k={best_k}, m={best_m}: basin τ distributions", fontsize=10)
+    ax.legend(fontsize=7)
+
+    ax = axes[3, 1]
+    basins46 = sr['basins']
+    mat = np.zeros((best_m, best_m), dtype=int)
+    for i in range(N_WALKS - 1):
+        mat[basins46[i], basins46[i + 1]] += 1
+    mat_norm = mat / mat.sum()
+    im = ax.imshow(mat_norm, cmap='Blues', aspect='auto')
+    ax.set_xlabel("Basin of n+1"); ax.set_ylabel("Basin of n")
+    ax.set_title(f"Neighbor basin transition (k={best_k}, m={best_m})", fontsize=10)
+    ax.set_xticks(range(best_m)); ax.set_yticks(range(best_m))
+    plt.colorbar(im, ax=ax, fraction=0.046)
+
+    ax = axes[3, 2]
+    ax.axis('off')
+    rows = []
+    for k in SWEEP_K:
+        sw = all_results[k]['sweep']
+        for m in sorted(sw.keys()):
+            s = sw[m]
+            rows.append([str(k), str(m),
+                         f"{s['max_delta']:+.1f}",
+                         str(s['n_bimodal']),
+                         f"{s['p_diff']:.3f}",
+                         f"{s['r_all']:+.4f}",
+                         f"{s['r_same']:+.4f}",
+                         f"{s['r_diff']:+.4f}"])
+    t = ax.table(cellText=rows,
+                 colLabels=['k', 'm', 'maxΔBIC', '#bimod',
+                            'P(diff)', 'r_all', 'r_same', 'r_diff'],
+                 loc='center', cellLoc='center')
+    t.auto_set_font_size(False); t.set_fontsize(7); t.scale(1.0, 1.4)
+    ax.set_title("Full summary", fontsize=10, pad=20)
+
+    plt.tight_layout(rect=[0, 0, 1, 0.96])
+    savefig("46_multi_basin_spectral.png")
+    print("\n  Exp 46 complete.")
+    return all_results
+
+
+# ═════════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
     sys.stdout.reconfigure(line_buffering=True)
 
@@ -1963,8 +3482,16 @@ if __name__ == "__main__":
     exp41_results = exp41_orbit_topology(SMALL, CROSSOVER)
     exp42_results = exp42_commitment(SMALL, CROSSOVER)
 
+    # ── Experiment 43 (standalone, no dataset dependency) ──
+    exp43_results = exp43_synthetic_walks()
+
+    # ── Experiments 44–45 (standalone) ──
+    exp44_results = exp44_coupled_hmm()
+    exp45_results = exp45_quasi_stationary_basins()
+    exp46_results = exp46_multi_basin_spectral()
+
     elapsed = time.time() - t_total
     print("\n" + "=" * 60)
-    print(f"Phase-5 experiments (36–42) complete in {elapsed:.0f}s.")
+    print(f"Phase-5 experiments (36–46) complete in {elapsed:.0f}s.")
     print("Figures in ./figures/")
     print("=" * 60)
