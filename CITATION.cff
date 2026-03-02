@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Experimental study of the Collatz sequences"
+authors:
+  - family-names: "al-Jammas"
+    given-names: "Humam"
+  - family-names: "Kolpakov"
+    given-names: "Alexander"
+  - family-names: "Rocke"
+    given-names: "Aidan"
+repository-code: "https://github.com/AidanRocke/collatz-phase"
+license: MIT

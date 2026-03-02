@@ -66,3 +66,17 @@ figures/                     All 46 experiment figures
 ## Detailed results
 
 See **[experiments.md](experiments.md)** for the full writeup with figures, methodology, and interpretation for each experiment.
+
+## Authors
+
+Humam al-Jammas, Alexander Kolpakov, Aidan Rocke
+
+## Citation
+
+If you use this work, please cite:
+
+```
+al-Jammas, H., Kolpakov, A., & Rocke, A. (2026). Experimental study of the Collatz sequences.
+```
+
+Or see [CITATION.cff](CITATION.cff) for machine-readable citation metadata.
