@@ -69,14 +69,14 @@ See **[experiments.md](experiments.md)** for the full writeup with figures, meth
 
 ## Authors
 
-Humam al-Jammas, Alexander Kolpakov, Aidan Rocke
+Humam al-Jammas, Alexander Kolpakov, Luo Yi Den
 
 ## Citation
 
 If you use this work, please cite:
 
 ```
-al-Jammas, H., Kolpakov, A., & Rocke, A. (2026). Experimental study of the Collatz sequences.
+al-Jammas, H., Kolpakov, A., & Y.D. Luo (2026). Experimental study of the Collatz phase.
 ```
 
 Or see [CITATION.cff](CITATION.cff) for machine-readable citation metadata.
